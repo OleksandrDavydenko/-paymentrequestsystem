@@ -2,12 +2,17 @@
 списання 1С) і режим «Відділи без дати»; дата «діє до» для винятків «без заявки дозволено» (форма налаштувань і
 швидкий виняток зі звіту) — минулі платежі лишаються дозволеними, пізніші знову потребують заявки."""
 import os, sys, tempfile
-from datetime import date
+from datetime import date, datetime
 sys.path.insert(0, os.getcwd())
 tmp = tempfile.mkdtemp()
 os.environ.update(UPLOAD_DIR=tmp, ADMIN_EMAILS="adm@ftpua.com")
 import app as m
-import app_settings, dept_settings, payments, settings_log
+import app_settings, clock, dept_settings, payments, settings_log
+
+# Сценарій — у листопаді 2026: платежі жовтня й листопада, відділ «Логістика» стартує 01.12.2026 (ще в майбутньому).
+# Без зсуву годинника з 01.12.2026 сторінка «Відділи» показує його вже як «працює», і перевірка падала.
+_real_now, _shift = clock.now, datetime(2026, 11, 20, 12, 0) - clock.now()
+clock.now = lambda: _real_now() + _shift
 
 ok = True
 def check(label, cond):
