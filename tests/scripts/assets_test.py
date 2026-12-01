@@ -201,7 +201,27 @@ html = c.post("/assets/new", data={"name": "Кабель", "expense_code": FURN,
                                    "department": dep, "received_on": today.isoformat()}, follow_redirects=True).get_data(as_text=True)
 check("below the lower threshold is refused", "лише у витрати" in html)
 login("ini@ftpua.com")
-check("initiator cannot add", status("/assets/new") == 403)
+check("initiator cannot add", status("/assets/new") in (302, 403))
+
+# ---------- хто може додавати вручну: відповідальні й адмін (типово) / лише адмін / ніхто
+login("hr@ftpua.com")
+check("default: responsible person sees «Додати вручну»", "/assets/new" in page("/assets?tab=register"))
+app_settings.set("assets_manual", "admin", "t")
+before = len(assets.list_assets())
+html = page("/assets?tab=register")
+check("admin only: responsible has no button, inventory stays", "/assets/new" not in html and "/assets/inventory/new" in html)
+html = c.post("/assets/new", data={"name": "Стілець", "expense_code": FURN, "qty": "1", "price": "300", "currency": "USD",
+                                   "department": dep, "received_on": today.isoformat()},
+              follow_redirects=True).get_data(as_text=True)
+check("admin only: responsible's POST is refused", "може лише адміністратор" in html and len(assets.list_assets()) == before)
+login("adm@ftpua.com")
+check("admin only: admin can add", "/assets/new" in page("/assets?tab=register") and status("/assets/new") == 200)
+app_settings.set("assets_manual", "off", "t")
+check("off: even admin cannot", "/assets/new" not in page("/assets?tab=register")
+      and "заборонено" in page("/assets/new"))
+html = page("/admin/settings?tab=assets")
+check("settings tab: three modes", html.count('name="assets_manual"') == 3 and 'value="off" checked' in html)
+app_settings.set("assets_manual", "responsible", "t")
 
 # ---------- етап 2: первісна вартість у ручному додаванні
 login("hr@ftpua.com")

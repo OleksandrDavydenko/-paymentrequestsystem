@@ -121,6 +121,7 @@ def index(*, context):
                             key=lambda c: departments.get_name(c).lower()),
         can_manage=lambda code: assets.can_manage(code, g.user["email"], g.roles),
         can_add=bool(manage), can_select=any(a["selectable"] for a in rows),
+        can_add_manual=any(assets.can_add_manual(c, g.user["email"], g.roles) for c in manage),
         can_view_request=lambda r: wf.can_view(r, g.roles, g.user["email"]), totals=totals,
         threshold_text=assets.threshold_text(), own_only=codes is not None, lines_total=assets.lines_total,
         REQ_STATUSES=wf.STATUSES, inventories=assets.inventories(codes) if tab == "inventories" else [],
@@ -203,9 +204,13 @@ def receive(request_id, *, context):
 @requires_section("assets")
 def new(*, context):
     """Додати активи вручну: покупки поза заявками (готівка, картка) і первинне наповнення реєстру."""
-    codes = sorted(c for c in assets.items() if assets.can_manage(c, g.user["email"], g.roles))
+    codes = sorted(c for c in assets.items() if assets.can_add_manual(c, g.user["email"], g.roles))
     if not codes:
-        abort(403)
+        flash("Додавати активи вручну " + ("заборонено: вони потрапляють у реєстр лише із заявок"
+                                           if assets.manual_mode() == "off" else "може лише адміністратор")
+              + " («Налаштування → Активи»)" if assets.manual_mode() != "responsible" else
+              "Ви не відповідаєте за жодну статтю з активами", "error")
+        return redirect(url_for("assets.index", tab="register"))
     f, errors = request.form, {}
     if request.method == "POST":
         name = (f.get("name") or "").strip()[:300]

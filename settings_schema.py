@@ -279,6 +279,11 @@ def _assets_currencies():
     return {c: c for c in assets.CURRENCIES}
 
 
+def _assets_manual_modes():
+    import assets
+    return assets.MANUAL_MODES
+
+
 def _fmt_asset_items(value):
     """«CR000123: a@x, b@y; CR000200: —» — статті з активами й відповідальні."""
     return "; ".join(f"{code}: {', '.join(emails) or '—'}" for code, emails in sorted((value or {}).items())) or "жодної"
@@ -374,6 +379,8 @@ _LIST = [
     Setting("assets_fa_threshold", "Поріг основного засобу (за одиницю)", "assets", "int", 4000, min=1, max=10**9),
     # Працівник бачить закріплені за ним активи (меню користувача → «Мої активи»); вимкнено — сторінки й пункту немає
     Setting("assets_mine_enabled", "Сторінка «Мої активи» для працівників", "assets", "bool", True),
+    # Хто може додавати активи вручну (не із заявки): відповідальні й адміністратор / лише адміністратор / ніхто
+    Setting("assets_manual", "Хто може додавати активи вручну", "assets", "choice", "responsible", _assets_manual_modes),
     # {код статті: [пошта відповідальних]} — статті, що передбачають придбання активів (зберігає форма вкладки)
     Setting("asset_items", "Статті з активами й відповідальні", "assets", "json", {}, managed=True,
             fmt=_fmt_asset_items),

@@ -38,6 +38,9 @@ ACTIVE = ("in_use", "missing")  # з такими активами можна п
 EVENTS = {"received": "Надходження із заявки", "manual": "Додано вручну", "moved": "Переміщення",
           "revalued": "Переоцінка", "written_off": "Списання", "inv_found": "Інвентаризація: є в наявності",
           "inv_missing": "Інвентаризація: не знайдено", "deleted": "Видалено адміністратором"}
+MANUAL_MODES = {"responsible": "Відповідальні за статтями й адміністратор",
+                "admin": "Лише адміністратор",
+                "off": "Заборонено: активи потрапляють у реєстр лише із заявок"}
 OPS = {"move": "Перемістити", "revalue": "Переоцінити", "writeoff": "Списати", "delete": "Видалити"}
 MAX_LINES = 50          # рядків активів у заявці
 MAX_QTY = 500           # одиниць в одному рядку (кожна стає рядком реєстру)
@@ -140,6 +143,19 @@ def in_scope(code, codes):
 def can_manage(code, email, roles):
     """Підтверджувати надходження й додавати активи статті: адміністратор або відповідальний за нею."""
     return enabled() and ("admin" in roles or (email or "").lower() in responsible(code))
+
+
+def manual_mode():
+    mode = app_settings.get("assets_manual")
+    return mode if mode in MANUAL_MODES else "responsible"
+
+
+def can_add_manual(code, email, roles):
+    """Додати актив вручну за статтею (налаштування «Хто може додавати активи вручну»)."""
+    mode = manual_mode()
+    if mode == "off" or not can_manage(code, email, roles):
+        return False
+    return mode == "responsible" or "admin" in roles
 
 
 # ---------------------------------------------------------------- гроші й категорії

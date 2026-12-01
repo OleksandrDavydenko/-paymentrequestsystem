@@ -16,7 +16,7 @@
     <h1 style="margin:0">Чекають надходження</h1>
     <span class="muted">{% if own_only %}заявки за вашими статтями{% else %}усі статті з активами{% endif %}</span>
     <span class="spacer"></span>
-    {% if can_add %}<a href="{{ url_for('assets.new') }}" class="btn btn-sm">Додати вручну</a>{% endif %}
+    {% if can_add_manual %}<a href="{{ url_for('assets.new') }}" class="btn btn-sm">Додати вручну</a>{% endif %}
   </div>
   <p class="muted as-hint">Відправлені заявки, у яких ініціатор перелічив активи. Коли товар отримано — «Підтвердити
     надходження»: виправте кількість і ціну, якщо привезли інакше, і вкажіть, за ким закріпити. {{ threshold_text }}.</p>
@@ -87,8 +87,8 @@
     <h1 style="margin:0">Реєстр активів</h1>
     <span class="muted">{{ rows | length }} од.{% if own_only %} · ваші статті{% endif %}</span>
     <span class="spacer"></span>
-    {% if can_add %}<a href="{{ url_for('assets.inventory_new') }}" class="btn btn-sm">Інвентаризація</a>
-    <a href="{{ url_for('assets.new') }}" class="btn btn-sm">Додати вручну</a>{% endif %}
+    {% if can_add %}<a href="{{ url_for('assets.inventory_new') }}" class="btn btn-sm">Інвентаризація</a>{% endif %}
+    {% if can_add_manual %}<a href="{{ url_for('assets.new') }}" class="btn btn-sm">Додати вручну</a>{% endif %}
   </div>
   <form method="get" class="as-filters">
     <input type="hidden" name="tab" value="register">

@@ -30,6 +30,16 @@
     <p class="muted" style="margin:6px 0 0">Дешевше нижнього порогу — лише витрати, у реєстр не вносяться (мишки, кабелі).
       Від нижнього порогу до порогу ОЗ — МШП: одразу у витрати, облік кількісний. Від порогу ОЗ — основний засіб.</p>
 
+    <div class="budget-section-title">Хто може додавати активи вручну</div>
+    <p class="muted" style="margin:0 0 6px">Вручну — те, що купили не через заявку (готівка, картка), і первинне наповнення
+      реєстру. Надходження із заявок підтверджують відповідальні за статтями незалежно від цього налаштування.</p>
+    {% for code, label in ASSETS_MANUAL_MODES.items() %}
+    <label class="mode-option">
+      <input type="radio" name="assets_manual" value="{{ code }}" {{ 'checked' if assets_manual == code }}>
+      <span><strong>{{ label }}</strong></span>
+    </label>
+    {% endfor %}
+
     <div class="budget-section-title">Мої активи</div>
     <label class="mode-option">
       <input type="checkbox" name="assets_mine_enabled" value="1" {{ 'checked' if assets_mine_enabled }}>
