@@ -65,7 +65,7 @@
         <td data-label="№"><a href="{{ url_for('assets.inventory_card', inventory_id=i.id) }}">№ {{ i.id }}</a></td>
         <td data-label="Дата">{{ i.held_on | d }}</td>
         <td data-label="Відділ">{{ dept_name(i.department) if i.department else 'усі' }}</td>
-        <td data-label="Стаття">{% if i.expense_code %}<span class="exp-code-chip" title="{{ item_name(i.expense_code) }}">{{ i.expense_code }}</span>{% else %}усі{% endif %}</td>
+        <td data-label="Стаття">{% if i.expense_code %}<div>{{ item_name(i.expense_code) or i.expense_code }}<div class="muted as-sub">{{ i.expense_code }}</div></div>{% else %}усі{% endif %}</td>
         <td data-label="Перевірено" class="num">{{ i.total }}</td>
         <td data-label="Є" class="num">{{ i.found }}</td>
         <td data-label="Не знайдено" class="num">{% if i.missing %}<span class="badge amber">{{ i.missing }}</span>{% else %}0{% endif %}</td>
@@ -139,7 +139,8 @@
           {% if a.status != 'in_use' %}<div class="as-sub"><span class="badge {{ STATUS_COLORS[a.status] }}">{{ STATUSES[a.status] }}</span></div>{% endif %}</div></td>
         <td data-label="Найменування">{{ a.name }}</td>
         <td data-label="Категорія"><span class="badge {{ 'blue' if a.category_now == 'fa' else 'grey' }}">{{ CATEGORIES[a.category_now] }}</span></td>
-        <td data-label="Стаття"><span class="exp-code-chip" title="{{ item_name(a.expense_code) }}">{{ a.expense_code }}</span></td>
+        <td data-label="Стаття" data-sort="{{ item_name(a.expense_code) or a.expense_code }}"><div>{{ item_name(a.expense_code) or a.expense_code }}
+          <div class="muted as-sub">{{ a.expense_code }}</div></div></td>
         <td data-label="Відділ">{{ dept_name(a.department) if a.department else '—' }}</td>
         <td data-label="Працівник">{{ a.employee_name or '—' }}</td>
         <td data-label="Первісна" class="num" data-sort="{{ a.cost_usd or a.unit_cost }}">{{ amoney(a.unit_cost) }} {{ a.currency }}</td>
