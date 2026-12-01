@@ -1,5 +1,5 @@
-{# Матеріальні активи заявки (assets.py): за статтею з активами ініціатор перелічує, що купує. Частина блоку «Кому і за що»
-   для всіх дизайнів; блок видно, коли вибрана стаття — з активами (static/request-assets.js перемикає без перезавантаження). #}
+{# Матеріальні активи заявки (assets.py): за статтею з активами ініціатор перелічує, що купує. Частина блоку «Скільки і коли»
+   (під сумою) для всіх дизайнів; блок видно, коли вибрана стаття — з активами (static/request-assets.js перемикає без перезавантаження). #}
 {% if assets_on and (editable or asset_lines or asset_received or req.assets_none) %}
 {% if editable %}
 <div class="assets-block {{ 'invalid' if errors.assets }}" id="assets-block" data-codes="{{ asset_codes | tojson | forceescape }}"

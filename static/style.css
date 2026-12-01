@@ -1731,6 +1731,9 @@ button.bg-tile-over:disabled { cursor: default; border-top-color: var(--ok); }
 .split-rule { margin: 6px 0 0; }
 .split-view { margin: 10px 0; }
 /* Матеріальні активи: блок у заявці (request/_assets.html), розділ «Активи», налаштування */
+.req-fields > .assets-slot { grid-column: 1 / -1; }
+.assets-slot:empty, .assets-slot:not(:has(.assets-block:not([hidden]))) { display: none; }  /* стаття без активів — без порожнього рядка сітки */
+.assets-slot .assets-block { margin-top: 0; }
 .assets-block { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--border); border-left: 4px solid var(--primary);
   border-radius: 8px; background: var(--card); }
 .assets-block.invalid { border-color: var(--danger); border-left-color: var(--danger); }
