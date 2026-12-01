@@ -431,6 +431,8 @@ table.sortable tr.selected td:first-child { background: var(--primary-100); }
 main > .admin-nav:first-child { margin-top: -24px; }  /* без повідомлень вгорі — впритул до шапки */
 .admin-nav .tabs { margin-bottom: 6px; }
 .admin-nav .tabs:last-child { margin-bottom: 0; }
+/* Вкладки «Налаштування»: їх багато — не прокручуються вбік, а переносяться на наступний рядок */
+.settings-tabs { flex-wrap: wrap; overflow: visible; row-gap: 2px; }
 html.is-scrolled .admin-nav { box-shadow: 0 8px 10px -10px rgba(0, 0, 0, .25); }
 html.has-admin-nav { scroll-padding-top: calc(var(--header-h, 52px) + var(--admin-nav-h, 100px) + 12px); }
 @media (max-width: 760px) {
@@ -1767,8 +1769,24 @@ button.bg-tile-over:disabled { cursor: default; border-top-color: var(--ok); }
 .as-thresholds .as-num { width: 90px; text-align: right; margin-left: 4px; }
 .as-items { width: 100%; }
 .as-items td { padding: 4px 8px 4px 0; }
-.as-items .as-item-select { max-width: 340px; }
-.as-items .as-emails { width: 100%; min-width: 220px; box-sizing: border-box; }
+.as-items td { vertical-align: top; }
+.as-items .as-item-input { width: 100%; min-width: 260px; box-sizing: border-box; }
+.as-item-owner { font-size: 12px; margin-top: 3px; }
+.as-item-owner.err { color: var(--danger); }
+.as-people { position: relative; min-width: 260px; }
+.as-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.as-chips:empty { display: none; }
+.as-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border-radius: 999px;
+  background: var(--primary-100); color: var(--primary-dark); font-size: 13px; }
+.as-chip button { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 4px; font-size: 12px; }
+.as-people-input { width: 100%; box-sizing: border-box; }
+.as-suggest { position: absolute; z-index: 30; left: 0; right: 0; margin: 2px 0 0; padding: 4px 0; list-style: none;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 16px rgba(0,0,0,.12);
+  max-height: 280px; overflow-y: auto; }
+.as-suggest li { padding: 6px 10px; cursor: pointer; }
+.as-suggest li.active, .as-suggest li:hover { background: var(--primary-100); }
+.as-suggest .muted { font-size: 12px; }
+#as-item-add { margin-top: 6px; }
 @media (max-width: 720px) {
   .as-facts { grid-template-columns: 1fr; gap: 2px; }
   .as-facts dd { margin-bottom: 8px; }

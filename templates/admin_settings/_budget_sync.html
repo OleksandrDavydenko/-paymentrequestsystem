@@ -1,4 +1,4 @@
-{# Бюджет з 1С (Power BI) — лише коли бюджет увімкнено («Заявка й погодження → Бюджет»): вимкнено — оновлювати нічого. #}
+{# Бюджет з 1С (Power BI) — лише коли бюджет увімкнено («Налаштування → Бюджет»): вимкнено — оновлювати нічого. #}
 {% if budget_enabled %}
 <form method="post" action="{{ url_for('admin.admin_settings') }}" class="card process-settings" id="budget-sync"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="tab" value="budget_sync">

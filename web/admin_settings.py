@@ -33,6 +33,7 @@ import rates
 import request_numbers
 import settings_log
 import user_changes
+import user_directory
 import settings_schema as schema
 import storage as db
 import telegram_notify
@@ -177,15 +178,15 @@ def _context(tab):
                    item_unplanned_1c=[i["code"] for i in items if i.get("unplanned")])
     elif tab == "assets":
         import assets
-        items = sorted(expense_items.get_items(), key=lambda i: i["code"])
         saved = assets.items()
+        people = _asset_people()
         ctx.update(assets_enabled=assets.enabled(), assets_currency=assets.currency(),
                    assets_min_amount=app_settings.get("assets_min_amount"),
                    assets_fa_threshold=app_settings.get("assets_fa_threshold"), ASSETS_CURRENCIES=assets.CURRENCIES,
-                   asset_item_rows=[{"code": c, "emails": e} for c, e in sorted(saved.items())] + [{"code": "", "emails": []}],
-                   asset_expense_items=items, asset_expense_known={i["code"] for i in items},
-                   asset_people=sorted(({"email": u["email"], "name": u.get("name") or u["email"]}
-                                        for u in user_roles.all_users() if u.get("email")), key=lambda p: p["name"].lower()))
+                   asset_item_rows=[{"code": c, "people": [people.get(e) or {"email": e, "name": e} for e in emails]}
+                                    for c, emails in sorted(saved.items())],
+                   asset_item_info=_asset_item_info(saved), asset_people=sorted(people.values(),
+                                                                               key=lambda p: p["name"].lower()))
     elif tab == "request":
         ctx.update(request_prefix=request_numbers.prefix(), request_digits=request_numbers.digits(),
                    request_prefix_history=[p for p in request_numbers.all_prefixes() if p != request_numbers.prefix()],
@@ -296,6 +297,41 @@ def _context(tab):
                    and key.endswith(":") and len(key) > 6 else None,
                    log_keys=[(s.key, s.label) for s in schema.exportable()])
     return ctx
+
+
+def _asset_item_info(saved):
+    """Довідник статей для пошуку на вкладці «Активи»: {код: {"name", "owner", "about"}}. owner — відділ-власник
+    статті (Owner у 1С, з даних бюджету) і його керівник; about — що ще відомо (відділи розподілу / пряма)."""
+    import budget
+    owners = budget.item_owners()
+    info = {}
+    for i in expense_items.get_items():
+        owner, guid = "", owners.get(i["code"])
+        if guid:
+            code = departments.code_by_guid(guid)
+            head = org_structure.head_of(code) if code else None
+            owner = (departments.get_name(code) if code else guid) + (
+                f" · керівник {head.get('name') or head.get('email')}" if head else "")
+        about = ("з розподілом: " + ", ".join(i["departments"])) if i.get("departments") else "пряма стаття"
+        info[i["code"]] = {"name": i["name"], "owner": owner, "about": about}
+    for code in saved:
+        info.setdefault(code, {"name": "немає в довіднику", "owner": "", "about": ""})
+    return info
+
+
+def _asset_people():
+    """Кого можна призначити відповідальним: співробітники 1С з поштою (не звільнені), користувачі з ролями й ті, хто
+    входив. {пошта: {"email", "name", "dept"}}."""
+    people = {}
+    for e in employees.all_employees():
+        if e.get("email") and not e.get("deleted"):
+            people[e["email"].lower()] = {"email": e["email"].lower(), "name": e["name"],
+                                          "dept": departments.get_name(e["department"]) if e.get("department") else ""}
+    for u in [*user_roles.all_users(), *user_directory.active_users()]:
+        if u.get("email"):
+            people.setdefault(u["email"].lower(), {"email": u["email"].lower(), "name": u.get("name") or u["email"],
+                                                   "dept": ""})
+    return people
 
 
 def _budget_viewers():
@@ -421,12 +457,13 @@ def _parse_item_groups(form, changes, errors):
 def _parse_asset_items(form, changes, errors):
     """Статті з активами й відповідальні з форми вкладки «Активи»: ai-<N>-code / -emails / -remove."""
     import assets
-    known = {i["code"] for i in expense_items.get_items()} | set(assets.items())
+    items, by_name = _items_index()
+    known = set(items) | set(assets.items())
     result = {}
     indexes = sorted({int(k.split("-")[1]) for k in form if k.startswith("ai-") and k.endswith("-code")
                       and k.split("-")[1].isdigit()})
     for i in indexes:
-        code = (form.get(f"ai-{i}-code") or "").strip()
+        code = _item_code(form.get(f"ai-{i}-code"), {c: 1 for c in known}, by_name)
         if not code or form.get(f"ai-{i}-remove"):
             continue
         if code not in known:
@@ -609,7 +646,7 @@ def admin_budget_refresh(*, context):
     import budget
     import ops_log
     if not budget.enabled():
-        flash("Бюджет вимкнено — оновлювати нічого («Заявка й погодження → Бюджет»)", "error")
+        flash("Бюджет вимкнено — оновлювати нічого («Налаштування → Бюджет»)", "error")
         return redirect(settings_url("budget"))
     with ops_log.timed("budget_sync_now") as info:
         res = info["result"] = budget.refresh_now()

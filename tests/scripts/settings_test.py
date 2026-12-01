@@ -35,9 +35,9 @@ for code, title in settings_schema.TABS:
           and (f'name="tab" value="{code}"' in body or code == "budget_sync")
           and all(f'id="s-{s}"' in body for s in sections if s != "log"))
 nav = c.get("/admin/settings").get_data(as_text=True).split('class="tabs settings-tabs"')[1].split("</nav>")[0]
-check("settings: 8 tabs (related sections share a tab), «Відділи» next to «Заявка й погодження», then «Активи»",
-      nav.count('class="tab') == 8 and nav.index("Заявка й погодження") < nav.index("Відділи") < nav.index("Активи")
-      < nav.index("Оплата й готівка"))
+check("settings: 9 tabs (related sections share a tab), «Відділи» next to «Заявка й погодження», then «Бюджет», «Активи»",
+      nav.count('class="tab') == 9 and nav.index("Заявка й погодження") < nav.index("Відділи") < nav.index("Бюджет")
+      < nav.index("Активи") < nav.index("Оплата й готівка"))
 html = c.get("/admin/settings").get_data(as_text=True)
 check("default tab: approval, admin tabs on top", "Маршрут погодження" in html and "Користувачі й ролі" in html
       and 'name="tab" value="approval"' in html)

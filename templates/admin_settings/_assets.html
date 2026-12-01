@@ -33,28 +33,29 @@
     <div class="budget-section-title">Статті з активами й відповідальні</div>
     <p class="muted" style="margin:0 0 6px">За цими статтями в заявці з'являється блок «Матеріальні активи». Відповідальні
       бачать у меню «Активи» свої статті: підтверджують надходження й додають активи вручну. Адміністратор і фіндиректор
-      бачать усе. Пошту кількох людей — через кому.</p>
-    <datalist id="as-people">{% for p in asset_people %}<option value="{{ p.email }}">{{ p.name }}</option>{% endfor %}</datalist>
-    <div class="table-wrap">
-    <table class="stack as-items">
-      <thead><tr><th>Стаття</th><th>Відповідальні (пошта)</th><th></th></tr></thead>
-      <tbody>
-        {% for row in asset_item_rows %}{% set i = loop.index0 %}
+      бачать усе. Статтю шукайте за кодом чи назвою; під нею — власник статті в 1С (Owner{% if not budget_on() %}: видно,
+      коли ввімкнено бюджет{% endif %}). Відповідального — за прізвищем чи поштою.</p>
+    <datalist id="as-items-list">{% for code, it in asset_item_info.items() %}<option value="{{ code }} — {{ it.name }}"></option>{% endfor %}</datalist>
+    {# без .table-wrap: її прокрутка обрізала б список підказок пошуку людей #}
+    <table class="stack as-items" id="as-items">
+      <thead><tr><th>Стаття</th><th>Відповідальні</th><th></th></tr></thead>
+      <tbody id="as-items-body">
+        {% for row in asset_item_rows %}{% set i = loop.index0 %}{% set it = asset_item_info.get(row.code) or {} %}
         <tr>
-          <td data-label="Стаття"><select name="ai-{{ i }}-code" class="as-item-select">
-            <option value="">— не вибрано —</option>
-            {% for it in asset_expense_items %}<option value="{{ it.code }}" {{ 'selected' if row.code == it.code }}>{{ it.code }} — {{ it.name }}</option>{% endfor %}
-            {% if row.code and row.code not in asset_expense_known %}<option value="{{ row.code }}" selected>{{ row.code }} — немає в довіднику</option>{% endif %}
-          </select></td>
-          <td data-label="Відповідальні"><input type="text" name="ai-{{ i }}-emails" value="{{ row.emails | join(', ') }}"
-              list="as-people" placeholder="name@ftpua.com" autocomplete="off" class="as-emails"></td>
-          <td>{% if row.code %}<label class="muted"><input type="checkbox" name="ai-{{ i }}-remove" value="1"> прибрати</label>{% endif %}</td>
+          <td data-label="Стаття"><input type="text" name="ai-{{ i }}-code" value="{{ row.code }} — {{ it.name }}" list="as-items-list"
+              class="as-item-input" autocomplete="off" placeholder="Код або назва статті…">
+            <div class="as-item-owner muted"></div></td>
+          <td data-label="Відповідальні"><div class="as-people" data-people="{{ row.people | tojson | forceescape }}">
+              <input type="hidden" name="ai-{{ i }}-emails" value="{{ row.people | map(attribute='email') | join(', ') }}"></div></td>
+          <td><button type="button" class="btn-link as-item-remove" title="Прибрати статтю">✕</button></td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
-    </div>
-    <p class="muted" style="margin:4px 0 0">Порожній рядок — щоб додати статтю; після збереження з'явиться ще один.</p>
+    <button type="button" class="btn btn-sm" id="as-item-add">+ Додати статтю</button>
+    <script type="application/json" id="as-items-info">{{ asset_item_info | tojson }}</script>
+    <script type="application/json" id="as-people-data">{{ asset_people | tojson }}</script>
+    <script src="{{ url_for('static', filename='admin-assets.js') }}" defer></script>
   </div>
   <button type="submit" class="btn btn-primary btn-sm">Зберегти</button>
 </form>

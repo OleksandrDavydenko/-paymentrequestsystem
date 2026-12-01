@@ -75,6 +75,15 @@ c.post("/admin/settings", data={"tab": "assets", "asset_items_sent": "1", "asset
                                 "ai-0-code": IT, "ai-0-emails": "it@ftpua.com, adm@ftpua.com",
                                 "ai-1-code": FURN, "ai-1-emails": "hr@ftpua.com"})
 check("lower threshold above the FA threshold is refused", app_settings.get("assets_min_amount") == 100)
+c.post("/admin/settings", data={"tab": "assets", "asset_items_sent": "1", "assets_enabled": "1",
+                                "ai-0-code": f"{IT} — {expense_items.get_name(IT)}", "ai-0-emails": "it@ftpua.com, adm@ftpua.com",
+                                "ai-1-code": expense_items.get_name(FURN), "ai-1-emails": "hr@ftpua.com"})
+check("item picked from the search («код — назва») or by name is saved by code",
+      assets.items() == {IT: ["adm@ftpua.com", "it@ftpua.com"], FURN: ["hr@ftpua.com"]})
+html = page("/admin/settings?tab=assets")
+check("settings tab: item search list, people search data, saved responsible as chips data",
+      'id="as-items-list"' in html and 'id="as-people-data"' in html and "admin-assets.js" in html
+      and f'value="{IT} — ' in html)
 check("settings change is in the journal", any(e["key"] == "asset_items" for e in __import__("settings_log").query(50)))
 
 # ---------- меню й доступ

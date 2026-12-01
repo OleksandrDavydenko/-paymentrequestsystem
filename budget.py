@@ -56,7 +56,7 @@ PENDING_LABEL = "на погодженні, до оплати й оплачен�
 
 
 def enabled():
-    """Чи ввімкнено бюджет («Налаштування → Заявка й погодження → Бюджет»). Вимкнено (типово) — бюджету немає ніде:
+    """Чи ввімкнено бюджет («Налаштування → Бюджет»). Вимкнено (типово) — бюджету немає ніде:
     вкладка й рядки в картці користувача сховані (sections.py), залишку в заявці й перевірки при відправці немає,
     до таблиць Power BI сервіс не звертається."""
     return bool(app_settings.get("budget_enabled"))
@@ -507,6 +507,17 @@ def _index():
                 names.setdefault(("item", r["item"]), r["item_name"])
             st.update(items=items, cell=cell, year_plan=year_plan, owners=owners, names=names)
         return st
+
+
+def item_owners():
+    """{код статті: GUID відділу-власника (Owner у 1С)} з даних бюджету; бюджет вимкнено чи недоступний — {}."""
+    if not enabled():
+        return {}
+    try:
+        return dict(_index()["owners"])
+    except Exception:
+        logger.exception("Не вдалося прочитати власників статей з бюджету")
+        return {}
 
 
 def budget_department(dept_code, item_code):
