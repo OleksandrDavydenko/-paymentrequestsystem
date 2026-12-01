@@ -183,6 +183,7 @@ def _context(tab):
         ctx.update(assets_enabled=assets.enabled(), assets_currency=assets.currency(),
                    assets_min_amount=app_settings.get("assets_min_amount"),
                    assets_fa_threshold=app_settings.get("assets_fa_threshold"), ASSETS_CURRENCIES=assets.CURRENCIES,
+                   assets_mine_enabled=bool(app_settings.get("assets_mine_enabled")),
                    asset_item_rows=[{"code": c, "people": [people.get(e) or {"email": e, "name": e} for e in emails]}
                                     for c, emails in sorted(saved.items())],
                    asset_item_info=_asset_item_info(saved), asset_people=sorted(people.values(),

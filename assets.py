@@ -95,6 +95,25 @@ def items_of(email):
     return {code for code, emails in items().items() if email in emails}
 
 
+def mine_enabled():
+    """Сторінка «Мої активи» для працівників (налаштування; лише коли облік увімкнено)."""
+    return enabled() and bool(app_settings.get("assets_mine_enabled"))
+
+
+def employee_of(email):
+    """Співробітник 1С за поштою (картка співробітника) або None."""
+    import employees
+    return employees.by_email(email)
+
+
+def of_employee(email):
+    """Діючі активи, закріплені за працівником (за поштою -> співробітник 1С)."""
+    emp = employee_of(email)
+    if not emp or not emp.get("guid"):
+        return []
+    return [a for a in store().all(employee=emp["guid"]) if a["status"] in ACTIVE]
+
+
 def applies(req):
     """Чи є в цій заявці блок «Матеріальні активи»: облік увімкнено й стаття заявки — з активами."""
     return is_asset_item(req.get("expense_code"))
@@ -321,11 +340,12 @@ class _MemoryStore:
             a = self.assets.get(aid)
             return deepcopy(a) if a else None
 
-    def all(self, codes=None, request_id=None):
+    def all(self, codes=None, request_id=None, employee=None):
         with self.lock:
             rows = [deepcopy(a) for a in self.assets.values()
                     if (codes is None or a["expense_code"] in codes)
-                    and (request_id is None or a["request_id"] == request_id)]
+                    and (request_id is None or a["request_id"] == request_id)
+                    and (employee is None or a["employee"] == employee)]
         return sorted(rows, key=lambda a: a["id"])
 
     def events_of(self, aid):
@@ -391,8 +411,10 @@ class _SqlStore:
             r = c.execute(sa.select(self.A).where(self.A.c.id == aid)).first()
         return dict(r._mapping) if r else None
 
-    def all(self, codes=None, request_id=None):
+    def all(self, codes=None, request_id=None, employee=None):
         stmt = sa.select(self.A).order_by(self.A.c.id)
+        if employee is not None:
+            stmt = stmt.where(self.A.c.employee == employee)
         if codes is not None:
             if not codes:
                 return []
@@ -502,6 +524,7 @@ def receive(req, lines, user, note=""):
     assets_received і запис в історії (зберігає її той, хто викликає). Повертає (створено одиниць, пропущено)."""
     cur = req.get("currency") or currency()
     created, skipped = 0, 0
+    assigned = {}
     for ln in lines:
         if not ln["qty"]:
             continue
@@ -512,9 +535,12 @@ def receive(req, lines, user, note=""):
         emp = ln.get("employee")
         rows = _rows(ln["name"], req.get("expense_code"), ln["qty"], ln["price"], cur, ln.get("department"), emp, user,
                      "request", request_id=req["id"], note=note)
-        store().add(rows, _event("received", user, dept_name, (emp or {}).get("name"),
-                                 f"Заявка № {req.get('number') or req['id']}"))
+        ids = store().add(rows, _event("received", user, dept_name, (emp or {}).get("name"),
+                                       f"Заявка № {req.get('number') or req['id']}"))
         created += ln["qty"]
+        if (emp or {}).get("email"):
+            assigned.setdefault(emp["email"], []).extend(
+                {"id": i, "name": ln["name"], "department": ln.get("department")} for i in ids)
     req["assets_received"] = {"at": clock.now(), "by": user["email"], "by_name": user.get("name") or user["email"],
                               "units": created, "skipped": skipped,
                               "lines": [{"name": ln["name"], "qty": ln["qty"], "price": ln["price"]} for ln in lines]}
@@ -522,13 +548,27 @@ def receive(req, lines, user, note=""):
     if note:
         summary += f". {note}"
     wf.add_history(req, "assets_received", user, "", summary, req["status"], req["status"])
+    _notify_assigned(assigned, user, "надходження за заявкою")
     return created, skipped
+
+
+def _notify_assigned(assigned, user, how):
+    """{пошта працівника: [одиниці]} — листи «за вами закріпили актив» (notifications.send_asset_assigned)."""
+    if not assigned:
+        return
+    import notifications  # тут: notifications імпортує цей модуль лише в функціях, але й тягне багато модулів
+    for email, units in assigned.items():
+        notifications.send_asset_assigned(email, units, user, how)
 
 
 def add_manual(name, code, qty, price, cur, department, employee, user, received_on, note=""):
     """Додати активи вручну (покупки поза заявками, первинне наповнення реєстру). Повертає id створених."""
     rows = _rows(name, code, qty, price, cur, department, employee, user, "manual", received_on=received_on, note=note)
-    return store().add(rows, _event("manual", user, department, (employee or {}).get("name"), note))
+    ids = store().add(rows, _event("manual", user, department, (employee or {}).get("name"), note))
+    if (employee or {}).get("email"):
+        _notify_assigned({employee["email"]: [{"id": i, "name": name, "department": department} for i in ids]}, user,
+                         "додано в реєстр")
+    return ids
 
 
 # ---------------------------------------------------------------- рух і зміни (етап 2)
@@ -547,14 +587,18 @@ def can_operate(asset, op, email, roles):
 def move(assets_, department, employee, user, on, comment=""):
     """Перемістити: інший відділ і / або працівник (без працівника — закріплено за відділом)."""
     emp = employee or {}
-    changes = []
+    changes, assigned = [], []
     for a in assets_:
+        if emp.get("guid") and emp["guid"] != a.get("employee"):
+            assigned.append({**a, "department": department})
         dept_was = departments.get_name(a["department"]) if a.get("department") else "—"
         before = " · ".join(x for x in (dept_was, a.get("employee_name") or "") if x)
         changes.append((a["id"], {"department": department, "employee": emp.get("guid"),
                                   "employee_name": emp.get("name")},
                         _event("moved", user, department, emp.get("name"), _join(f"було: {before}", comment), on)))
     store().update(changes)
+    if emp.get("email") and assigned:
+        _notify_assigned({emp["email"]: assigned}, user, "переміщення")
 
 
 def revalue(assets_, value, cur, user, on, comment=""):

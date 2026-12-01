@@ -177,14 +177,18 @@ def telegram_text(args):
 def _send(to, subject, template_args):
     """to — робоча пошта одержувача. Канал — з його налаштувань: пошта, Telegram або обидва.
     Лист іде на підтверджену іншу адресу, якщо адмін це дозволив."""
+    req = template_args["req"]
+    _deliver(to, subject, render_template("email/notification.html", **template_args), telegram_text(template_args),
+             template_args.get("link"), template_args.get("reason") or "", template_args.get("event", ""),
+             req.get("id"), req.get("number"))
+
+
+def _deliver(to, subject, html, tg_text, link, reason, event, request_id=None, number=None):
+    """Доставити готовий лист / текст Telegram одержувачу to його каналом (пошта, Telegram або обидва)."""
     if test_mode():
         subject = "[ТЕСТ] " + subject
-    html = render_template("email/notification.html", **template_args)
     address = user_prefs.delivery_address(to, app_settings.get("allow_custom_email"))
-    req = template_args["req"]
-    reason = template_args.get("reason") or ""  # чому людина отримує сповіщення — видно в журналі
-    meta = {"request_id": req.get("id"), "number": req.get("number"), "event": template_args.get("event", ""),
-            "recipient": to, "detail": reason}
+    meta = {"request_id": request_id, "number": number, "event": event, "recipient": to, "detail": reason}
     channel = user_prefs.channel(to) if telegram_notify.enabled() else "email"
     lookup = user_prefs.telegram_lookup(to)
     if channel != "email" and telegram_notify.is_linked(lookup) is False:
@@ -192,8 +196,8 @@ def _send(to, subject, template_args):
         meta["detail"] = "; ".join(x for x in (reason, f"вибрано Telegram, але бот не знає {lookup} — листом") if x)
     if channel in ("telegram", "both"):
         only_telegram = channel == "telegram"
-        text = ("🧪 <b>ТЕСТ</b> — демо-дані системи заявок\n" if test_mode() else "") + telegram_text(template_args)
-        msg_id = telegram_notify.enqueue(to, text, template_args.get("link"),
+        text = ("🧪 <b>ТЕСТ</b> — демо-дані системи заявок\n" if test_mode() else "") + tg_text
+        msg_id = telegram_notify.enqueue(to, text, link,
                                          subject if only_telegram else None, html if only_telegram else None)
         notify_log.record("telegram", to, "queued", subject, meta["request_id"], meta["number"], meta["event"],
                           detail="; ".join(x for x in (reason, f"бот шукає за {lookup}" if lookup != to.lower() else "") if x),
@@ -225,11 +229,14 @@ telegram_notify.on_result = _telegram_result
 def notify(event, req, actor, comment="", target=None, before=None):
     """Надіслати листи після події event ("submit", "approve", "rework", "reject", "pay",
     "admin_status", "comment", "participant_add" — target: пошта доданого). Помилки не ламають дію.
-    Заявку «До оплати», яку нікому з бухгалтерів оплатити, — ще й адміністраторам (pay_access, раз на випадок)."""
+    Заявку «До оплати», яку нікому з бухгалтерів оплатити, — ще й адміністраторам (pay_access, раз на випадок).
+    Оплачено заявку з активами, надходження яких ще не підтверджено, — відповідальним за статтею (send_assets_expected)."""
     try:
         return _notify_enabled(event, req, actor, comment, target, before)
     finally:
         pay_access.check_now(req)
+        if event == "pay":
+            send_assets_expected(req)
 
 
 def _notify_enabled(event, req, actor, comment, target, before):
@@ -478,3 +485,85 @@ def send_handover_reminder(req, days):
         logger.exception("Не вдалося підготувати нагадування про передачу готівки")
         return False
     return True
+
+
+# ---------------------------------------------------------------- матеріальні активи (assets.py)
+
+def _base_url(endpoint, **values):
+    base = os.environ.get("APP_BASE_URL", "").rstrip("/")
+    return base + url_for(endpoint, **values) if base else url_for(endpoint, _external=True, **values)
+
+
+def _asset_mail(to, pref, subject, args, event, reason, request_id=None, number=None):
+    """Лист / повідомлення про активи (шаблон email/asset.html), якщо людина не вимкнула подію pref."""
+    if not user_prefs.get(to)["enabled"] or not user_prefs.wants(to, pref):
+        notify_log.record("-", to, "skipped", subject, request_id, number, event,
+                          detail=f"{reason}, але цю подію вимкнено в налаштуваннях")
+        return False
+    args = {**args, "reason": reason, "settings_link": _base_url("settings.notification_settings")}
+    esc = html_lib.escape
+    lines = [f"<b>{esc(args['headline'])}</b>"] + [esc(x) for x in args.get("tg_lines") or []]
+    _deliver(to, subject, render_template("email/asset.html", **args), "\n".join(lines), args["link"] or None, reason,
+             event, request_id, number)
+    return True
+
+
+def send_assets_expected(req):
+    """Відповідальним за статтею: заявку з активами оплачено — коли товар надійде, підтвердіть надходження в розділі
+    «Активи». Лише коли облік активів увімкнено й надходження ще не підтверджено. Помилки не ламають дію."""
+    try:
+        import assets
+        if not assets.enabled() or assets.state(req) != "expected" or not enabled() or muted_by_test_mode():
+            return []
+        number = request_numbers.label(req["number"])
+        subject = f"Заявка № {number}: підтвердіть надходження активів"
+        items = [f"{ln['name']} — {ln['qty']} шт. × {_money(ln['price'])} {req.get('currency') or ''}"
+                 for ln in req.get("assets") or []]
+        sent = []
+        for email in assets.responsible(req.get("expense_code")):
+            args = {"headline": f"Заявку № {number} оплачено — підтвердіть надходження активів",
+                    "intro": "Коли товар надійде, підтвердіть надходження: виправте кількість і ціну, якщо привезли "
+                             "інакше, і закріпіть активи за відділом і працівником.",
+                    "items": items, "facts": [("Заявка", f"№ {number}"), ("Стаття", req.get("expense_code") or ""),
+                                              ("Автор", req.get("author_name") or req.get("author_email") or "")],
+                    "link": _base_url("assets.receive", request_id=req["id"]), "button": "Підтвердити надходження",
+                    "tg_lines": [f"Заявка № {number}", *items, "Коли товар надійде — підтвердіть надходження."]}
+            if _asset_mail(email, "assets_expected", subject, args, "assets_expected",
+                           f"ви відповідальний за статтю {req.get('expense_code')} з матеріальними активами",
+                           req.get("id"), req.get("number")):
+                sent.append(email)
+        return sent
+    except Exception:
+        logger.exception("Не вдалося підготувати лист про надходження активів")
+        return []
+
+
+def send_asset_assigned(email, units, actor, how):
+    """Працівнику: за ним закріпили матеріальні активи (units — записи реєстру; how — «надходження», «переміщення»…).
+    Одним листом на всі одиниці. Самому собі не надсилаємо. Помилки не ламають дію."""
+    try:
+        import assets
+        email = (email or "").lower()
+        if not email or email == (actor.get("email") or "").lower() or not units or not enabled() or muted_by_test_mode():
+            return False
+        names = {}
+        for a in units:
+            names.setdefault(a["name"], []).append(assets.inv_label(a["id"]))
+        items = [f"{name} — {len(nums)} шт. ({', '.join(nums[:10])}{' …' if len(nums) > 10 else ''})"
+                 for name, nums in names.items()]
+        first = units[0]["name"] if len(names) == 1 else "матеріальні активи"
+        subject = f"За вами закріпили: {first}" + (f" ({len(units)} шт.)" if len(units) > 1 else "")
+        args = {"headline": f"За вами закріпили {'матеріальний актив' if len(units) == 1 else 'матеріальні активи'}",
+                "intro": f"{actor.get('name') or actor.get('email')} закріпив(-ла) за вами ({how}). Ви відповідаєте за "
+                         "збереження; якщо щось не так — зверніться до того, хто закріпив, або до відповідального "
+                         "за статтею.",
+                "items": items, "facts": [("Відділ", departments.get_name(units[0].get("department"))
+                                           if units[0].get("department") else "—")],
+                "link": _base_url("assets.mine") if assets.mine_enabled() else "",
+                "button": "Мої активи" if assets.mine_enabled() else "",
+                "tg_lines": [*items, f"Закріпив(-ла): {actor.get('name') or actor.get('email')}"]}
+        return _asset_mail(email, "asset_assigned", subject, args, "asset_assigned",
+                           "за вами закріпили матеріальний актив")
+    except Exception:
+        logger.exception("Не вдалося підготувати лист про закріплення активу")
+        return False

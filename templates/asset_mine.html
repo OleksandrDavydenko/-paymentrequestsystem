@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}Мої активи{% endblock %}
+
+{% block content %}
+<div class="card assets-page">
+  <div class="toolbar"><h1 style="margin:0">Мої активи</h1>
+    <span class="muted">{{ rows | length }} од.</span></div>
+  <p class="muted as-hint">Матеріальні активи, закріплені за вами: ви відповідаєте за їх збереження. Якщо чогось у вас
+    немає або щось зламалося — напишіть відповідальному за статтею (контакт у рядку).</p>
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="stack as-mine">
+    <thead><tr><th>№</th><th>Найменування</th><th>Відділ</th><th>Надійшло</th><th>Відповідальний</th></tr></thead>
+    <tbody>
+      {% for a in rows %}
+      <tr>
+        <td data-label="№"><div>{{ inv(a.id) }}{% if a.status != 'in_use' %}<div class="as-sub"><span class="badge {{ STATUS_COLORS[a.status] }}">{{ STATUSES[a.status] }}</span></div>{% endif %}</div></td>
+        <td data-label="Найменування">{{ a.name }}</td>
+        <td data-label="Відділ">{{ dept_name(a.department) if a.department else '—' }}</td>
+        <td data-label="Надійшло">{{ a.received_on | d }}</td>
+        <td data-label="Відповідальний">{% for e in contacts[a.expense_code] %}<a href="mailto:{{ e }}">{{ e }}</a>{{ ', ' if not loop.last }}{% else %}—{% endfor %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% elif not found %}
+  <p class="empty">Вашої пошти немає в картці співробітника 1С — тому закріплені активи тут не видно. Зверніться до
+    відділу кадрів, щоб у 1С вказали вашу робочу пошту.</p>
+  {% else %}
+  <p class="empty">За вами поки нічого не закріплено.</p>
+  {% endif %}
+</div>
+{% endblock %}

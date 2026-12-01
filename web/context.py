@@ -93,6 +93,17 @@ def _assets_count(roles):
         return 0
 
 
+def _my_assets_count():
+    """Скільки активів закріплено за людиною — пункт «Мої активи» в меню користувача (коли сторінку ввімкнено)."""
+    if not getattr(g, "user", None):
+        return 0
+    try:
+        import assets
+        return len(assets.of_employee(g.user["email"])) if assets.mine_enabled() else 0
+    except Exception:
+        return 0
+
+
 def inject_roles():
     roles = getattr(g, "roles", set())
     return {
@@ -109,6 +120,7 @@ def inject_roles():
         "test_mode": notifications.test_mode(),
         "reconcile_count": _reconcile_count(roles),
         "assets_count": _assets_count(roles),
+        "my_assets_count": _my_assets_count(),
         "test_mail_muted": notifications.muted_by_test_mode(),
         "payments_count": db.count("to_pay", roles) if wf.can_see_payments(roles) else 0,
     }

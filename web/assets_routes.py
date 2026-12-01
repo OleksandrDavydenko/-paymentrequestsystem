@@ -18,7 +18,7 @@ import expense_items
 import request_numbers
 import storage as db
 import workflow as wf
-from web.auth import login_required, requires_section
+from web.auth import login_required, requires, requires_section
 
 bp = Blueprint("assets", __name__)
 
@@ -39,7 +39,8 @@ def _employee_options():
 def _employee(guid):
     if not guid:
         return None
-    return next(({"guid": e["guid"], "name": e["name"]} for e in _employee_options() if e["guid"] == guid), None)
+    return next(({"guid": e["guid"], "name": e["name"], "email": e.get("email") or ""}
+                 for e in _employee_options() if e["guid"] == guid), None)
 
 
 def _department(code):
@@ -401,3 +402,18 @@ def inventory_card(inventory_id, *, context):
     lines = [{"e": e, "a": by_id[e["asset_id"]]} for e in events
              if by_id.get(e["asset_id"]) and assets.in_scope(by_id[e["asset_id"]]["expense_code"], codes)]
     return render_template("asset_inventory.html", inv_=inv_, lines=lines, **_common())
+
+
+# ---------------------------------------------------------------- мої активи (працівник)
+
+@bp.route("/assets/mine")
+@login_required
+@requires()
+def mine(*, context):
+    """Що закріплено за працівником (співробітник 1С за поштою). Вмикається в «Налаштування → Активи»."""
+    if not assets.mine_enabled():
+        abort(404)
+    rows = assets.of_employee(g.user["email"])
+    contacts = {a["expense_code"]: assets.responsible(a["expense_code"]) for a in rows}
+    return render_template("asset_mine.html", rows=rows, contacts=contacts, found=bool(assets.employee_of(g.user["email"])),
+                           **_common())

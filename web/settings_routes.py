@@ -5,6 +5,7 @@ import re
 from flask import Blueprint, flash, g, redirect, render_template, request, url_for
 
 import app_settings
+import assets
 import mailer
 import notifications
 import telegram_notify
@@ -33,6 +34,10 @@ def notification_settings(*, context):
         groups.append("admin")
     # Новий контрагент — адміністраторам, лише якщо в 1С його заводять вони
     hidden = {"cp_new"} if app_settings.get("cp_onec_owner") != "admin" else set()
+    if assets.enabled():  # «За мною закріпили актив» — усім; «підтвердити надходження» — відповідальним за статтями
+        groups.append("assets")
+        if not assets.items_of(email):
+            hidden.add("assets_expected")
     events = [(code, label, group) for code, (label, group, _) in user_prefs.EVENTS.items()
               if group in groups and code not in hidden]
     if request.method == "POST":

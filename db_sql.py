@@ -324,6 +324,7 @@ assets_t = sa.Table(
 )
 sa.Index("ix_assets_request", assets_t.c.request_id)
 sa.Index("ix_assets_code", assets_t.c.expense_code)
+sa.Index("ix_assets_employee", assets_t.c.employee)
 
 asset_events_t = sa.Table(
     "asset_events", metadata,  # історія активу: надходження, переміщення, списання
