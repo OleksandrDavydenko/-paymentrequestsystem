@@ -1728,3 +1728,51 @@ button.bg-tile-over:disabled { cursor: default; border-top-color: var(--ok); }
 .split-total.is-bad { color: var(--bad-ink); }
 .split-rule { margin: 6px 0 0; }
 .split-view { margin: 10px 0; }
+/* Матеріальні активи: блок у заявці (request/_assets.html), розділ «Активи», налаштування */
+.assets-block { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--border); border-left: 4px solid var(--primary);
+  border-radius: 8px; background: var(--card); }
+.assets-block.invalid { border-color: var(--danger); border-left-color: var(--danger); }
+.assets-block .err { display: block; color: var(--danger); font-size: 12px; margin-top: 6px; }
+.assets-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.assets-head .muted { font-size: 12px; }
+.assets-lines { width: 100%; }
+.assets-lines td input { width: 100%; box-sizing: border-box; }
+.assets-lines .as-qty { max-width: 80px; text-align: right; }
+.assets-lines .as-price { max-width: 130px; text-align: right; }
+.assets-lines .as-line-sum { white-space: nowrap; color: var(--muted); }
+.assets-none { display: flex; align-items: center; gap: 6px; margin: 8px 0 4px; }
+.assets-block .field-hint { display: block; font-size: 12px; color: var(--muted); }
+.assets-view .as-lines { margin: 0 0 8px; }
+.as-lines { margin: 0; padding: 0; list-style: none; }
+.as-lines li + li { margin-top: 2px; }
+.as-hint { margin: 0 0 12px; font-size: 13px; }
+.as-sub { font-size: 12px; margin-top: 2px; }
+.as-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.as-filters input[type=search] { width: auto; flex: 1 1 240px; max-width: 360px; }
+.as-filters select { width: auto; max-width: 320px; }
+.as-register td, .as-expected td, .as-receive-table td { vertical-align: top; }
+.as-receive-table .as-qty { width: 70px; text-align: right; }
+.as-receive-table .as-price { width: 110px; text-align: right; }
+.as-receive-table select { max-width: 260px; }
+.as-note { margin-top: 12px; }
+.as-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.as-money { display: flex; gap: 6px; }
+.as-money input { flex: 1; min-width: 0; }
+.as-facts { display: grid; grid-template-columns: 170px 1fr; gap: 6px 16px; margin: 0 0 16px; }
+.as-facts dt { color: var(--muted); }
+.as-facts dd { margin: 0; }
+.as-events { margin: 0; padding-left: 18px; }
+.as-events li { margin-bottom: 6px; }
+.as-thresholds { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+.as-thresholds .as-num { width: 90px; text-align: right; margin-left: 4px; }
+.as-items { width: 100%; }
+.as-items td { padding: 4px 8px 4px 0; }
+.as-items .as-item-select { max-width: 340px; }
+.as-items .as-emails { width: 100%; min-width: 220px; box-sizing: border-box; }
+@media (max-width: 720px) {
+  .as-facts { grid-template-columns: 1fr; gap: 2px; }
+  .as-facts dd { margin-bottom: 8px; }
+  .as-receive-table select { max-width: 100%; }
+}
+.lines.assets-lines { min-width: 460px; }               /* поля вужчі за рахунки — менше прокрутки на телефоні */
+.assets-page .exp-code-chip { position: static; display: inline-block; }

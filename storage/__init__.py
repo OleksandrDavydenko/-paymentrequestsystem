@@ -83,6 +83,11 @@ def budget_requests(paid_since):
     return _store().budget_requests(paid_since)
 
 
+def asset_request_ids(state):
+    """Заявки з активами в стані state (storage/derive.assets_state): "expected" — чекають підтвердження надходження."""
+    return _store().asset_request_ids(state)
+
+
 def invoice_usage(cp_id, numbers, exclude_id=None):
     """У яких заявках у роботі (не відхилених і не скасованих) уже є рахунки цього контрагента: {рахунок: [№ заявок]}."""
     return _store().invoice_usage(cp_id, list(numbers), exclude_id)

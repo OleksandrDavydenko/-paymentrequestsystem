@@ -23,6 +23,7 @@ TABS = [
     ("request", "Заявка"),
     ("budget", "Бюджет"),
     ("split", "Групи статей і розподіл"),
+    ("assets", "Матеріальні активи"),
     ("payment", "Оплата й готівка"),
     ("reconcile", "Звірка з 1С"),
     ("onec_api", "API для 1С"),
@@ -37,6 +38,7 @@ TAB_NAMES = dict(TABS)
 # окремою формою зі своїм кодом (?tab=… відкриває вкладку з ним), тож збереження одного не чіпає сусідній.
 PAGES = [
     ("process", "Заявка й погодження", ("request", "approval", "budget", "split")),
+    ("assets", "Активи", ("assets",)),
     ("payment", "Оплата й готівка", ("payment",)),
     ("notify", "Сповіщення", ("notify",)),
     ("onec", "Інтеграція з 1С", ("reconcile", "onec_api", "budget_sync")),
@@ -271,6 +273,16 @@ def _doc_formats():
     return DOC_FORMATS
 
 
+def _assets_currencies():
+    import assets
+    return {c: c for c in assets.CURRENCIES}
+
+
+def _fmt_asset_items(value):
+    """«CR000123: a@x, b@y; CR000200: —» — статті з активами й відповідальні."""
+    return "; ".join(f"{code}: {', '.join(emails) or '—'}" for code, emails in sorted((value or {}).items())) or "жодної"
+
+
 def _budget_over_modes():
     import budget
     return budget.OVER_MODES
@@ -351,6 +363,17 @@ _LIST = [
     Setting("item_groups", "Групи статей", "split", "json", [], managed=True, fmt=_fmt_item_groups),
     Setting("item_groups_skip", "Не пропонувати групи статей за назвою", "split", "json", [], managed=True,
             fmt=_fmt_item_groups_skip),
+    # ---- Матеріальні активи (assets.py). Вимикач: поки вимкнено — ні блоку в заявці, ні вкладки «Активи», ні перевірок.
+    # Пороги — за одиницю, у вибраній валюті за курсом 1С на дату надходження; змінювати можна будь-коли: категорію
+    # МШП / ОЗ рахуємо за поточним порогом (крім активів, уже переданих в 1С)
+    Setting("assets_enabled", "Облік матеріальних активів увімкнено", "assets", "bool", False),
+    Setting("assets_currency", "Валюта порогів активів", "assets", "choice", "USD", _assets_currencies),
+    Setting("assets_min_amount", "Нижній поріг кількісного обліку (за одиницю)", "assets", "int", 150, min=0,
+            max=10**9),
+    Setting("assets_fa_threshold", "Поріг основного засобу (за одиницю)", "assets", "int", 4000, min=1, max=10**9),
+    # {код статті: [пошта відповідальних]} — статті, що передбачають придбання активів (зберігає форма вкладки)
+    Setting("asset_items", "Статті з активами й відповідальні", "assets", "json", {}, managed=True,
+            fmt=_fmt_asset_items),
     # ---- Заявка
     # Номер заявки для людей (request_numbers.py): префікс і нулі — лише показ, у базі номер той самий
     Setting("request_prefix", "Префікс номера заявки", "request", "text", ""),

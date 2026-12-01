@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+
+{% block title %}Активи{% endblock %}
+{% block main_class %}wide{% endblock %}
+
+{% block content %}
+<nav class="tabs" aria-label="Розділи">
+  <a href="{{ url_for('assets.index', tab='expected') }}" class="tab {{ 'active' if tab == 'expected' }}">Чекають надходження{% if expected %} <span class="count">{{ expected | length }}</span>{% endif %}</a>
+  <a href="{{ url_for('assets.index', tab='register') }}" class="tab {{ 'active' if tab == 'register' }}">Реєстр</a>
+</nav>
+
+{% if tab == 'expected' %}
+<div class="card assets-page">
+  <div class="toolbar">
+    <h1 style="margin:0">Чекають надходження</h1>
+    <span class="muted">{% if own_only %}заявки за вашими статтями{% else %}усі статті з активами{% endif %}</span>
+    <span class="spacer"></span>
+    {% if can_add %}<a href="{{ url_for('assets.new') }}" class="btn btn-sm">Додати вручну</a>{% endif %}
+  </div>
+  <p class="muted as-hint">Відправлені заявки, у яких ініціатор перелічив активи. Коли товар отримано — «Підтвердити
+    надходження»: виправте кількість і ціну, якщо привезли інакше, і вкажіть, за ким закріпити. {{ threshold_text }}.</p>
+  {% if expected %}
+  <div class="table-wrap">
+  <table class="stack as-expected">
+    <thead><tr><th>Заявка</th><th>Стаття</th><th>Відділ · автор</th><th>Активи</th><th class="num">Разом</th><th></th></tr></thead>
+    <tbody>
+      {% for r in expected %}
+      <tr>
+        <td data-label="Заявка"><div>{% if can_view_request(r) %}<a href="{{ url_for('requests.request_card', request_id=r.id) }}">№ {{ reqno(r.number) }}</a>{% else %}№ {{ reqno(r.number) }}{% endif %}
+          <div class="muted as-sub">{{ REQ_STATUSES[r.status][0] }} · {{ r.created_at | d }}</div></div></td>
+        <td data-label="Стаття"><div><span class="exp-code-chip">{{ r.expense_code }}</span> {{ item_name(r.expense_code) }}</div></td>
+        <td data-label="Відділ · автор"><div>{{ dept_name(r.department) if r.department else '—' }}<div class="muted as-sub">{{ r.author_name or r.author_email }}</div></div></td>
+        <td data-label="Активи"><ul class="as-lines">{% for ln in r.assets %}<li>{{ ln.name }} — {{ ln.qty }} × {{ amoney(ln.price) }} {{ r.currency }}</li>{% endfor %}</ul></td>
+        <td data-label="Разом" class="num">{{ amoney(lines_total(r.assets)) }} {{ r.currency }}</td>
+        <td>{% if can_manage(r.expense_code) %}<a href="{{ url_for('assets.receive', request_id=r.id) }}" class="btn btn-primary btn-sm">Підтвердити надходження</a>
+          {% else %}<span class="muted">підтверджує відповідальний за статтею</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">Нічого не чекає: усі активи з відправлених заявок уже оприбутковано.</p>
+  {% endif %}
+</div>
+
+{% else %}
+<div class="card assets-page">
+  <div class="toolbar">
+    <h1 style="margin:0">Реєстр активів</h1>
+    <span class="muted">{{ rows | length }} од.{% if own_only %} · ваші статті{% endif %}</span>
+    <span class="spacer"></span>
+    {% if can_add %}<a href="{{ url_for('assets.new') }}" class="btn btn-sm">Додати вручну</a>{% endif %}
+  </div>
+  <form method="get" class="as-filters">
+    <input type="hidden" name="tab" value="register">
+    <input type="search" name="q" value="{{ flt.q }}" placeholder="Назва, працівник, МА-…" aria-label="Пошук">
+    {% if item_codes | length > 1 %}
+    <select name="code" aria-label="Стаття" class="{{ 'is-active' if flt.code }}" onchange="this.form.submit()">
+      <option value="">Усі статті</option>
+      {% for c in item_codes %}<option value="{{ c }}" {{ 'selected' if flt.code == c }}>{{ c }} — {{ item_name(c) }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <select name="dep" aria-label="Відділ" class="{{ 'is-active' if flt.dep }}" onchange="this.form.submit()">
+      <option value="">Усі відділи</option>
+      {% for d in dept_options %}<option value="{{ d }}" {{ 'selected' if flt.dep == d }}>{{ dept_name(d) }}</option>{% endfor %}
+    </select>
+    <div class="chips">
+      <a class="chip {{ 'active' if not flt.cat }}" href="{{ url_with({'cat': None, 'tab': 'register'}) }}">Усі</a>
+      {% for k, label in CATEGORIES.items() %}<a class="chip {{ 'active' if flt.cat == k }}" href="{{ url_with({'cat': k, 'tab': 'register'}) }}" title="{{ CATEGORY_HINTS[k] }}">{{ label }}</a>{% endfor %}
+    </div>
+    <noscript><button type="submit" class="btn btn-sm">Показати</button></noscript>
+  </form>
+  <p class="muted as-hint">{{ threshold_text }}. Категорія — за поточними порогами («Налаштування → Активи»).
+    {% for k, label in CATEGORIES.items() %}{{ label }}: <strong>{{ amoney(totals[k]) }} {{ cur }}</strong>{{ ' · ' if not loop.last }}{% endfor %}</p>
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="stack sortable as-register">
+    <thead><tr><th>№</th><th>Найменування</th><th>Категорія</th><th>Стаття</th><th>Відділ</th><th>Працівник</th>
+      <th class="num">Вартість</th><th>Надійшло</th></tr></thead>
+    <tbody>
+      {% for a in rows %}
+      <tr>
+        <td data-label="№"><a href="{{ url_for('assets.card', asset_id=a.id) }}">{{ inv(a.id) }}</a></td>
+        <td data-label="Найменування">{{ a.name }}</td>
+        <td data-label="Категорія"><span class="badge {{ 'blue' if a.category_now == 'fa' else 'grey' }}">{{ CATEGORIES[a.category_now] }}</span></td>
+        <td data-label="Стаття"><span class="exp-code-chip" title="{{ item_name(a.expense_code) }}">{{ a.expense_code }}</span></td>
+        <td data-label="Відділ">{{ dept_name(a.department) if a.department else '—' }}</td>
+        <td data-label="Працівник">{{ a.employee_name or '—' }}</td>
+        <td data-label="Вартість" class="num" data-sort="{{ a.unit_cost }}">{{ amoney(a.unit_cost) }} {{ a.currency }}</td>
+        <td data-label="Надійшло" data-sort="{{ a.received_on }}"><div>{{ a.received_on | d }}
+          <div class="muted as-sub">{% if a.request_id %}заявка{% else %}вручну{% endif %}</div></div></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">{% if flt.q or flt.code or flt.dep or flt.cat %}За цими умовами активів немає.{% else %}Реєстр порожній: активи
+    з'являться, коли відповідальні підтвердять надходження за заявками або додадуть їх вручну.{% endif %}</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

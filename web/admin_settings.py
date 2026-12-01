@@ -175,6 +175,17 @@ def _context(tab):
                    # роль кожної статті за довідником — підсвітка поля, де стаття не у своїй колонці
                    item_roles={i["code"]: item_groups.guess_role(i) for i in items},
                    item_unplanned_1c=[i["code"] for i in items if i.get("unplanned")])
+    elif tab == "assets":
+        import assets
+        items = sorted(expense_items.get_items(), key=lambda i: i["code"])
+        saved = assets.items()
+        ctx.update(assets_enabled=assets.enabled(), assets_currency=assets.currency(),
+                   assets_min_amount=app_settings.get("assets_min_amount"),
+                   assets_fa_threshold=app_settings.get("assets_fa_threshold"), ASSETS_CURRENCIES=assets.CURRENCIES,
+                   asset_item_rows=[{"code": c, "emails": e} for c, e in sorted(saved.items())] + [{"code": "", "emails": []}],
+                   asset_expense_items=items, asset_expense_known={i["code"] for i in items},
+                   asset_people=sorted(({"email": u["email"], "name": u.get("name") or u["email"]}
+                                        for u in user_roles.all_users() if u.get("email")), key=lambda p: p["name"].lower()))
     elif tab == "request":
         ctx.update(request_prefix=request_numbers.prefix(), request_digits=request_numbers.digits(),
                    request_prefix_history=[p for p in request_numbers.all_prefixes() if p != request_numbers.prefix()],
@@ -407,6 +418,31 @@ def _parse_item_groups(form, changes, errors):
               + " — перевірте, чи це не помилка", "error")
 
 
+def _parse_asset_items(form, changes, errors):
+    """Статті з активами й відповідальні з форми вкладки «Активи»: ai-<N>-code / -emails / -remove."""
+    import assets
+    known = {i["code"] for i in expense_items.get_items()} | set(assets.items())
+    result = {}
+    indexes = sorted({int(k.split("-")[1]) for k in form if k.startswith("ai-") and k.endswith("-code")
+                      and k.split("-")[1].isdigit()})
+    for i in indexes:
+        code = (form.get(f"ai-{i}-code") or "").strip()
+        if not code or form.get(f"ai-{i}-remove"):
+            continue
+        if code not in known:
+            errors["asset_items"] = f"«Статті з активами»: статті {code} немає в довіднику"
+            continue
+        emails = sorted({e.strip().lower() for e in (form.get(f"ai-{i}-emails") or "").replace(";", ",").split(",")
+                         if e.strip()})
+        bad = [e for e in emails if not assets.valid_email(e)]
+        if bad:
+            errors["asset_items"] = f"«Статті з активами», {code}: неправильна пошта {', '.join(bad)}"
+            continue
+        result[code] = sorted(set(result.get(code, [])) | set(emails))
+    if result != assets.items():
+        changes["asset_items"] = result
+
+
 def _parse_cfo_rules(form, changes, errors):
     """Таблиця правил фіндиректора й список статей із форми вкладки «Погодження»."""
     table = {}
@@ -519,6 +555,13 @@ def admin_settings(*, context):
         _parse_cfo_rules(request.form, changes, errors)
     if tab == "split" and "item_groups_sent" in request.form:
         _parse_item_groups(request.form, changes, errors)
+    if tab == "assets" and "asset_items_sent" in request.form:
+        _parse_asset_items(request.form, changes, errors)
+    if tab == "assets" and not errors:
+        low = changes.get("assets_min_amount", app_settings.get("assets_min_amount"))
+        high = changes.get("assets_fa_threshold", app_settings.get("assets_fa_threshold"))
+        if low is not None and high is not None and low > high:
+            errors["assets_min_amount"] = "Нижній поріг активів не може бути більшим за поріг основного засобу"
     if tab == "reconcile" and "ok_until_sent" in request.form:
         _parse_ok_until(request.form, changes, errors)
     if "payments_since" in changes:

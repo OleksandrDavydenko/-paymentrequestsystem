@@ -54,6 +54,10 @@
       <a href="{{ url_for('budget.index') }}" class="{{ 'active' if request.endpoint == 'budget.index' }}"
          title="План і факт бюджету відділів з 1С">Бюджет</a>
       {% endif %}
+      {% if 'assets' in nav_sections %}
+      <a href="{{ url_for('assets.index') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('assets.') }}"
+         title="Матеріальні активи: що чекає надходження і реєстр">Активи{% if assets_count %} <span class="count">{{ assets_count }}</span>{% endif %}</a>
+      {% endif %}
       {% if 'admin' in roles %}
       <a href="{{ url_for('admin.admin_users') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('admin.') }}">Адміністрування</a>
       {% endif %}
