@@ -83,6 +83,7 @@ requests_t = sa.Table(
     sa.Column("note", sa.UnicodeText),
     sa.Column("handover_status", sa.Unicode(20)),
     sa.Column("handover_since", sa.Date),
+    sa.Column("assets_state", sa.Unicode(10)),  # активи із заявки: expected / received (storage/derive.assets_state)
 )
 sa.Index("ix_requests_status", requests_t.c.status)
 sa.Index("ix_requests_author", requests_t.c.author_email)
@@ -94,6 +95,7 @@ sa.Index("ix_requests_status_pay", requests_t.c.status, requests_t.c.pay_date)
 sa.Index("ix_requests_status_paid", requests_t.c.status, requests_t.c.paid_at)
 sa.Index("ix_requests_created", requests_t.c.created_at)
 sa.Index("ix_requests_counterparty", requests_t.c.counterparty_id)
+sa.Index("ix_requests_assets", requests_t.c.assets_state)
 
 history_t = sa.Table(
     "request_history", metadata,
@@ -285,6 +287,49 @@ payment_issues_t = sa.Table(
     sa.Column("issue", sa.Unicode(40), nullable=False),
     sa.Column("detail", sa.UnicodeText),
     sa.Column("at", sa.DateTime),
+)
+
+# Матеріальні активи (assets.py): одиниця — один рядок (10 стільців — 10 рядків), щоб кожну можна було перемістити,
+# списати чи передати в 1С окремо
+assets_t = sa.Table(
+    "assets", metadata,
+    sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("name", sa.Unicode(300), nullable=False),
+    sa.Column("expense_code", sa.Unicode(64)),
+    sa.Column("request_id", sa.Integer),               # заявка, з якої актив (ручне додавання — порожньо)
+    sa.Column("unit_cost", sa.Numeric(18, 2)),         # вартість одиниці у валюті покупки
+    sa.Column("currency", sa.Unicode(3)),
+    sa.Column("cost_uah", sa.Numeric(18, 2)),          # та сама вартість за курсом 1С на дату надходження
+    sa.Column("cost_usd", sa.Numeric(18, 2)),
+    sa.Column("cost_eur", sa.Numeric(18, 2)),
+    sa.Column("category", sa.Unicode(10)),             # mshp / fa — лише для переданих в 1С (далі не змінюється)
+    sa.Column("department", sa.Unicode(64)),
+    sa.Column("employee", sa.Unicode(64)),             # GUID співробітника 1С
+    sa.Column("employee_name", sa.Unicode(200)),
+    sa.Column("status", sa.Unicode(20), nullable=False),  # in_use / written_off
+    sa.Column("source", sa.Unicode(10)),               # request / manual
+    sa.Column("received_on", sa.Date),
+    sa.Column("received_at", DateTime2),
+    sa.Column("received_by", sa.Unicode(320)),
+    sa.Column("received_by_name", sa.Unicode(200)),
+    sa.Column("onec_state", sa.Unicode(20)),           # передано в 1С (етап 3)
+    sa.Column("onec_ref", sa.Unicode(100)),            # інвентарний номер / документ 1С
+    sa.Column("note", sa.UnicodeText),
+)
+sa.Index("ix_assets_request", assets_t.c.request_id)
+sa.Index("ix_assets_code", assets_t.c.expense_code)
+
+asset_events_t = sa.Table(
+    "asset_events", metadata,  # історія активу: надходження, переміщення, списання
+    sa.Column("asset_id", sa.Integer, primary_key=True, autoincrement=False),
+    sa.Column("seq", sa.Integer, primary_key=True, autoincrement=False),
+    sa.Column("at", DateTime2),
+    sa.Column("user_email", sa.Unicode(320)),
+    sa.Column("user_name", sa.Unicode(200)),
+    sa.Column("action", sa.Unicode(30)),
+    sa.Column("department", sa.Unicode(64)),
+    sa.Column("employee_name", sa.Unicode(200)),
+    sa.Column("comment", sa.UnicodeText),
 )
 
 sessions_t = sa.Table(

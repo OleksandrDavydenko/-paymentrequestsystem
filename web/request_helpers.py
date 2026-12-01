@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 from flask import flash, g, request, url_for
 
 import app_settings
+import assets
 import budget
 import cfo_rules
 import clock
@@ -431,6 +432,8 @@ def submit_requirements(req):
         if need:
             errors["documents"] = ("Перед відправкою додайте документ — рахунок, договір чи акт" + tail +
                                    ". Збережіть заявку й прикріпіть файл у блоці «Документи» нижче.")
+    if problem := assets.submit_error(req):
+        errors["assets"] = problem
     over = budget_over(req)
     if over and app_settings.get("budget_over_mode") == "block":
         errors["amount"] = ("Сума заявки " + budget.over_text(over) + ". Зменшіть суму, змініть статтю чи місяць оплати "

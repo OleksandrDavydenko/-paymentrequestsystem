@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}Додати активи{% endblock %}
+
+{% block content %}
+<form method="post" class="card assets-page as-new" novalidate><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="toolbar"><h1 style="margin:0">Додати активи вручну</h1></div>
+  <p class="muted as-hint">Для того, що купили не через заявку (готівка, картка), і для первинного наповнення реєстру.
+    Кожна одиниця стане окремим рядком. {{ threshold_text }}.</p>
+  <div class="form-grid">
+    <div class="field full"><label for="as-name" class="req">Найменування</label>
+      <input type="text" id="as-name" name="name" maxlength="300" value="{{ f.name or '' }}" class="{{ 'invalid' if errors.name }}">
+      {% if errors.name %}<span class="err">{{ errors.name }}</span>{% endif %}</div>
+    <div class="field full"><label for="as-code" class="req">Стаття</label>
+      <select id="as-code" name="expense_code" class="{{ 'invalid' if errors.expense_code }}">
+        {% if codes | length > 1 %}<option value="">—</option>{% endif %}
+        {% for c in codes %}<option value="{{ c }}" {{ 'selected' if f.expense_code == c }}>{{ c }} — {{ item_name(c) }}</option>{% endfor %}
+      </select>
+      {% if errors.expense_code %}<span class="err">{{ errors.expense_code }}</span>{% endif %}</div>
+    <div class="field"><label for="as-qty" class="req">Кількість</label>
+      <input type="text" inputmode="numeric" id="as-qty" name="qty" value="{{ f.qty or '1' }}" class="{{ 'invalid' if errors.qty }}">
+      {% if errors.qty %}<span class="err">{{ errors.qty }}</span>{% endif %}</div>
+    <div class="field"><label for="as-price" class="req">Ціна за одиницю</label>
+      <span class="as-money"><input type="text" inputmode="decimal" id="as-price" name="price" value="{{ f.price or '' }}" class="{{ 'invalid' if errors.price }}">
+        <select name="currency" aria-label="Валюта">{% for c in CURRENCIES %}<option value="{{ c }}" {{ 'selected' if (f.currency or default_currency) == c }}>{{ c }}</option>{% endfor %}</select></span>
+      {% if errors.price %}<span class="err">{{ errors.price }}</span>{% endif %}
+      {% if errors.currency %}<span class="err">{{ errors.currency }}</span>{% endif %}</div>
+    <div class="field"><label for="as-dep" class="req">Відділ</label>
+      <select id="as-dep" name="department" class="{{ 'invalid' if errors.department }}">
+        <option value="">—</option>
+        {% for d in departments %}<option value="{{ d.code }}" {{ 'selected' if f.department == d.code }}>{{ d.name }}</option>{% endfor %}
+      </select>
+      {% if errors.department %}<span class="err">{{ errors.department }}</span>{% endif %}</div>
+    <div class="field"><label for="as-emp">Працівник</label>
+      <select id="as-emp" name="employee">
+        <option value="">— не закріплювати —</option>
+        {% for e in employees %}<option value="{{ e.guid }}" {{ 'selected' if f.employee == e.guid }}>{{ e.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="as-date" class="req">Дата надходження</label>
+      <input type="date" id="as-date" name="received_on" value="{{ f.received_on or today.isoformat() }}" max="{{ today.isoformat() }}" class="{{ 'invalid' if errors.received_on }}">
+      {% if errors.received_on %}<span class="err">{{ errors.received_on }}</span>{% endif %}</div>
+    <div class="field full"><label for="as-note">Примітка</label>
+      <input type="text" id="as-note" name="note" maxlength="500" value="{{ f.note or '' }}" placeholder="Звідки актив, серійні номери…"></div>
+  </div>
+  <div class="as-actions">
+    <a href="{{ url_for('assets.index', tab='register') }}" class="btn">Скасувати</a>
+    <button type="submit" class="btn btn-primary">Додати в реєстр</button>
+  </div>
+</form>
+{% endblock %}

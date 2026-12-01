@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Надходження активів · № {{ reqno(req.number) }}{% endblock %}
+{% block main_class %}wide{% endblock %}
+
+{% block content %}
+<form method="post" class="card assets-page as-receive"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="toolbar">
+    <h1 style="margin:0">Надходження активів</h1>
+    <span class="muted">заявка {% if can_view_request %}<a href="{{ url_for('requests.request_card', request_id=req.id) }}">№ {{ reqno(req.number) }}</a>{% else %}№ {{ reqno(req.number) }}{% endif %}
+      · <span class="exp-code-chip">{{ req.expense_code }}</span> {{ item_name(req.expense_code) }}
+      · {{ dept_name(req.department) if req.department else '—' }} · {{ req.author_name or req.author_email }}
+      · {{ amoney(req.amount) }} {{ cur }}</span>
+  </div>
+  <p class="muted as-hint">Що фактично надійшло: якщо привезли інакше, ніж у заявці, — виправте кількість і ціну (0 — не
+    надійшло). Кожна одиниця стане окремим рядком реєстру; закріпіть за відділом і, за потреби, працівником (ноутбук —
+    людині, меблі — відділу). {{ threshold_text }}.</p>
+  <div class="table-wrap">
+  <table class="stack as-receive-table">
+    <thead><tr><th>Найменування</th><th class="num">Кількість</th><th class="num">Ціна за од., {{ cur }}</th><th>Відділ</th><th>Працівник</th></tr></thead>
+    <tbody>
+      {% for ln in lines %}{% set i = loop.index0 %}
+      <tr>
+        <td data-label="Найменування"><div><strong>{{ ln.name }}</strong>
+          {% if ln.category %}<div class="as-sub">{% if ln.category == 'below' %}<span class="badge amber">дешевше порогу — лише витрати</span>{% else %}<span class="badge {{ 'blue' if ln.category == 'fa' else 'grey' }}">{{ CATEGORIES[ln.category] }}</span>{% endif %}</div>{% endif %}</div></td>
+        <td data-label="Кількість" class="num"><input type="text" inputmode="numeric" name="r-{{ i }}-qty" value="{{ ln.qty_raw }}" class="as-qty" autocomplete="off"></td>
+        <td data-label="Ціна за од." class="num"><input type="text" inputmode="decimal" name="r-{{ i }}-price" value="{{ ln.price_raw }}" class="as-price" autocomplete="off"></td>
+        <td data-label="Відділ"><select name="r-{{ i }}-dep">
+          <option value="">—</option>
+          {% for d in departments %}<option value="{{ d.code }}" {{ 'selected' if ln.dep_raw == d.code }}>{{ d.name }}</option>{% endfor %}
+        </select></td>
+        <td data-label="Працівник"><select name="r-{{ i }}-emp">
+          <option value="">— не закріплювати —</option>
+          {% for e in employees %}<option value="{{ e.guid }}" {{ 'selected' if ln.emp_raw == e.guid }}>{{ e.name }}{% if e.department %} · {{ dept_name(e.department) }}{% endif %}</option>{% endfor %}
+        </select></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="field full as-note"><label for="as-note">Примітка</label>
+    <input type="text" id="as-note" name="note" maxlength="500" value="{{ request.form.note or '' }}" placeholder="Напр.: серійні номери, накладна № …"></div>
+  <div class="as-actions">
+    <a href="{{ url_for('assets.index') }}" class="btn">Скасувати</a>
+    <button type="submit" class="btn btn-primary">Підтвердити надходження</button>
+  </div>
+</form>
+{% endblock %}

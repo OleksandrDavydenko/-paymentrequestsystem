@@ -26,6 +26,9 @@ SECTIONS = {
     "budget": Section("Бюджет", "budget.index", frozenset({"dept_head", "admin", "cfo"}),
                       "план і факт бюджету відділів з 1С; чий бюджет — «Бюджет: які відділи» нижче",
                       "budget_enabled"),
+    "assets": Section("Активи", "assets.index", frozenset({"admin", "cfo"}),
+                      "матеріальні активи: що чекає надходження і реєстр; відповідальні за статтями бачать свої статті",
+                      "assets_enabled"),
 }
 # Розділи, з яких відкриваються картки будь-яких заявок (лише перегляд)
 OPENS_CARDS = frozenset({"all_requests", "reconcile"})

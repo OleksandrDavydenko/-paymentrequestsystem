@@ -1,0 +1,47 @@
+{# Матеріальні активи заявки (assets.py): за статтею з активами ініціатор перелічує, що купує. Частина блоку «Кому і за що»
+   для всіх дизайнів; блок видно, коли вибрана стаття — з активами (static/request-assets.js перемикає без перезавантаження). #}
+{% if assets_on and (editable or asset_lines or asset_received or req.assets_none) %}
+{% if editable %}
+<div class="assets-block {{ 'invalid' if errors.assets }}" id="assets-block" data-codes="{{ asset_codes | tojson | forceescape }}"
+     {{ 'hidden' if req.expense_code not in asset_codes }}>
+  <input type="hidden" name="assets_sent" value="1">
+  <div class="assets-head"><strong>Матеріальні активи</strong>
+    <span class="muted">що купуєте за цією статтею — після надходження потрапить у реєстр активів</span></div>
+  <div class="table-wrap">
+  <table class="lines assets-lines">
+    <thead><tr><th>Найменування</th><th class="num">Кількість</th><th class="num">Ціна за од.</th><th class="num">Сума</th><th></th></tr></thead>
+    <tbody id="assets-body">
+      {% for ln in asset_lines %}
+      <tr>
+        <td><input type="text" name="assets-{{ loop.index0 }}-name" value="{{ ln.name }}" maxlength="300" autocomplete="off" placeholder="Напр.: Ноутбук Lenovo ThinkPad E14"></td>
+        <td><input type="text" inputmode="numeric" name="assets-{{ loop.index0 }}-qty" value="{{ ln.qty_raw if ln.qty_raw is defined else ln.qty }}" class="as-qty" autocomplete="off"></td>
+        <td><input type="text" inputmode="decimal" name="assets-{{ loop.index0 }}-price" value="{{ ln.price_raw if ln.price_raw is defined else ln.price }}" class="as-price" autocomplete="off"></td>
+        <td class="num as-line-sum"></td>
+        <td><button type="button" class="btn-link as-remove" title="Видалити рядок">✕</button></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><td><button type="button" class="btn btn-sm" id="assets-add">+ Додати актив</button></td>
+      <td></td><td class="num">Разом</td><td class="num" id="assets-total"></td><td></td></tr></tfoot>
+  </table>
+  </div>
+  <label class="assets-none"><input type="checkbox" name="assets_none" value="1" id="assets-none" {{ 'checked' if req.assets_none and not asset_lines }}>
+    Активів дорожче {{ asset_min }} за одиницю в заявці немає (лише витрати)</label>
+  <span class="field-hint">{{ asset_threshold }}.</span>
+  {% if errors.assets %}<span class="err">{{ errors.assets }}</span>{% endif %}
+</div>
+<script src="{{ url_for('static', filename='request-assets.js') }}" defer></script>
+{% else %}
+<div class="assets-block assets-view" id="assets-block">
+  <div class="assets-head"><strong>Матеріальні активи</strong>
+    {% if asset_received %}<span class="badge green">надходження підтверджено {{ asset_received.at | d }}</span>
+      <span class="muted">{{ asset_received.by_name }} · у реєстр — {{ asset_received.units }} од.{% if asset_received.skipped %}, дешевші за поріг — {{ asset_received.skipped }} од.{% endif %}</span>
+    {% elif asset_state == 'expected' %}<span class="badge amber">чекає підтвердження надходження</span>
+    {% endif %}</div>
+  {% if asset_lines %}
+  <ul class="as-lines">{% for ln in asset_lines %}<li>{{ ln.name }} — {{ ln.qty }} × {{ ln.price | money }} {{ req.currency }}</li>{% endfor %}</ul>
+  {% elif req.assets_none %}<p class="muted">Ініціатор зазначив: активів від порогу в заявці немає.</p>{% endif %}
+  {% if asset_can_receive %}<a href="{{ url_for('assets.receive', request_id=req.id) }}" class="btn btn-primary btn-sm">Підтвердити надходження</a>{% endif %}
+</div>
+{% endif %}
+{% endif %}

@@ -1,0 +1,66 @@
+<form method="post" action="{{ url_for('admin.admin_settings') }}" class="card process-settings" id="assets-settings"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="tab" value="assets">
+  <input type="hidden" name="asset_items_sent" value="1">
+  <div class="toolbar"><h2 style="margin:0">Матеріальні активи</h2>
+    {% if assets_enabled %}<span class="badge green">увімкнено</span>{% else %}<span class="badge grey">вимкнено</span>{% endif %}</div>
+  <label class="mode-option">
+    <input type="checkbox" name="assets_enabled" value="1" id="assets-enabled" {{ 'checked' if assets_enabled }}>
+    <span><strong>Увімкнути облік матеріальних активів</strong>
+      <span class="mode-hint">У заявці за статтею з активами ініціатор перелічує, що купує (найменування, кількість, ціна за
+        одиницю). Відповідальний за статтею підтверджує надходження й закріплює активи за відділом і працівником — так
+        складається реєстр (меню «Активи»). Поки вимкнено, блоку в заявці, меню й перевірок немає; збережене лишається.</span></span>
+  </label>
+
+  {# Поля лишаються у формі й тоді, коли їх не видно, — щоб збереження з вимкненим обліком не скидало вибране раніше #}
+  <div id="assets-options" {{ 'hidden' if not assets_enabled }}>
+    <div class="budget-section-title">Пороги (за одиницю)</div>
+    <p class="muted" style="margin:0 0 6px">Ціна одиниці переводиться у валюту порогів за курсом 1С на дату надходження.
+      Змінювати пороги можна будь-коли: категорію МШП / ОЗ система рахує за поточними значеннями (крім активів, уже
+      переданих в 1С), тож реєстр і місячна вибірка для 1С одразу враховують новий поріг.</p>
+    <div class="as-thresholds">
+      <label>Валюта порогів
+        <select name="assets_currency" class="inline-select">
+          {% for c in ASSETS_CURRENCIES %}<option value="{{ c }}" {{ 'selected' if assets_currency == c }}>{{ c }}</option>{% endfor %}
+        </select></label>
+      <label>Нижній поріг: у реєстр — від
+        <input type="text" inputmode="numeric" name="assets_min_amount" value="{{ assets_min_amount }}" class="as-num"></label>
+      <label>Основний засіб — від
+        <input type="text" inputmode="numeric" name="assets_fa_threshold" value="{{ assets_fa_threshold }}" class="as-num"></label>
+    </div>
+    <p class="muted" style="margin:6px 0 0">Дешевше нижнього порогу — лише витрати, у реєстр не вносяться (мишки, кабелі).
+      Від нижнього порогу до порогу ОЗ — МШП: одразу у витрати, облік кількісний. Від порогу ОЗ — основний засіб.</p>
+
+    <div class="budget-section-title">Статті з активами й відповідальні</div>
+    <p class="muted" style="margin:0 0 6px">За цими статтями в заявці з'являється блок «Матеріальні активи». Відповідальні
+      бачать у меню «Активи» свої статті: підтверджують надходження й додають активи вручну. Адміністратор і фіндиректор
+      бачать усе. Пошту кількох людей — через кому.</p>
+    <datalist id="as-people">{% for p in asset_people %}<option value="{{ p.email }}">{{ p.name }}</option>{% endfor %}</datalist>
+    <div class="table-wrap">
+    <table class="stack as-items">
+      <thead><tr><th>Стаття</th><th>Відповідальні (пошта)</th><th></th></tr></thead>
+      <tbody>
+        {% for row in asset_item_rows %}{% set i = loop.index0 %}
+        <tr>
+          <td data-label="Стаття"><select name="ai-{{ i }}-code" class="as-item-select">
+            <option value="">— не вибрано —</option>
+            {% for it in asset_expense_items %}<option value="{{ it.code }}" {{ 'selected' if row.code == it.code }}>{{ it.code }} — {{ it.name }}</option>{% endfor %}
+            {% if row.code and row.code not in asset_expense_known %}<option value="{{ row.code }}" selected>{{ row.code }} — немає в довіднику</option>{% endif %}
+          </select></td>
+          <td data-label="Відповідальні"><input type="text" name="ai-{{ i }}-emails" value="{{ row.emails | join(', ') }}"
+              list="as-people" placeholder="name@ftpua.com" autocomplete="off" class="as-emails"></td>
+          <td>{% if row.code %}<label class="muted"><input type="checkbox" name="ai-{{ i }}-remove" value="1"> прибрати</label>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="muted" style="margin:4px 0 0">Порожній рядок — щоб додати статтю; після збереження з'явиться ще один.</p>
+  </div>
+  <button type="submit" class="btn btn-primary btn-sm">Зберегти</button>
+</form>
+<script>
+(function () {  // налаштування активів видно, лише коли стоїть «Увімкнути облік»
+  const box = document.getElementById('assets-enabled'), options = document.getElementById('assets-options');
+  if (box && options) box.addEventListener('change', () => { options.hidden = !box.checked; });
+})();
+</script>

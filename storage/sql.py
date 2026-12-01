@@ -35,7 +35,7 @@ from .errors import StaleRequestError
 logger = logging.getLogger(__name__)
 
 # Змініть, коли змінюється derive.light / derive.columns: при запуску всі заявки перерахуються
-DERIVED_VERSION = "1"
+DERIVED_VERSION = "2"
 
 LIGHT_COLUMNS = [
     R.c.id, R.c.number, R.c.status, R.c.author_email, R.c.author_name, R.c.department, R.c.created_at,
@@ -379,6 +379,10 @@ def budget_rows(expense_code, paid_since):
     with _engine().connect() as c:
         rows += [_light(r) for r in c.execute(stmt)]
     return rows
+
+
+def asset_request_ids(state):
+    return _ids(R.c.assets_state == state)
 
 
 def last_accountant_type(email):

@@ -78,10 +78,24 @@ def light(req):
     }
 
 
+# Статуси, у яких активи із заявки ще не очікуються: її пишуть, повернули або закрили без оплати
+NO_ASSETS_STATUSES = frozenset({"draft", "rework", "rejected", "cancelled"})
+
+
+def assets_state(req):
+    """Активи із заявки (assets.py): "received" — надходження підтверджено, "expected" — у заявці є рядки активів і
+    вона відправлена (погоджують, до оплати чи оплачено), інакше None."""
+    if req.get("assets_received"):
+        return "received"
+    if req.get("assets") and req["status"] not in NO_ASSETS_STATUSES:
+        return "expected"
+    return None
+
+
 def columns(req):
     """Колонки таблиці requests (крім id і data), які обчислюються з заявки."""
     row = light(req)
     row.pop("id")
     row.update(author_lc=(req["author_email"] or "").lower(), actor_role=actor_role(req),
-               pending_roles=pending_key(req), active=is_active(req))
+               pending_roles=pending_key(req), active=is_active(req), assets_state=assets_state(req))
     return row

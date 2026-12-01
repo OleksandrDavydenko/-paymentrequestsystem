@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from flask import abort, g, redirect, render_template, request, session, url_for
 
 import app_settings
+import assets
 import budget_access
 import dept_settings
 import google_login
@@ -125,6 +126,10 @@ def requires(*needed):
             if ("budget" not in visible and overrides.get("budget") is not False and sections.is_on("budget")
                     and budget_access.opens_tab(uid)):
                 visible = visible | {"budget"}
+            # «Активи» — ще й відповідальним за статтями з активами («Налаштування → Активи»)
+            if ("assets" not in visible and overrides.get("assets") is not False and sections.is_on("assets")
+                    and assets.items_of(email)):
+                visible = visible | {"assets"}
             # «До оплати» й «Оплачені» — лише свої види оплати з 1С (режим «За роллю і видом оплати», pay_access.py)
             g.roles = wf.RoleSet(roles, heads, views, pay_only, visible, pay_access.pay_types_for(roles, email))
             if (not g.roles and not visible) or (needed and not g.roles & set(needed)):

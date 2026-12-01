@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}{{ inv(a.id) }} · {{ a.name }}{% endblock %}
+
+{% block content %}
+<div class="card assets-page">
+  <div class="toolbar">
+    <h1 style="margin:0">{{ inv(a.id) }} · {{ a.name }}</h1>
+    <span class="badge {{ 'blue' if category == 'fa' else 'grey' }}" title="{{ CATEGORY_HINTS[category] }}">{{ CATEGORIES[category] }}</span>
+    <span class="badge {{ 'green' if a.status == 'in_use' else 'grey' }}">{{ STATUSES[a.status] }}</span>
+    <span class="spacer"></span>
+    <a href="{{ url_for('assets.index', tab='register') }}" class="btn btn-sm">До реєстру</a>
+  </div>
+  <dl class="as-facts">
+    <dt>Стаття</dt><dd><span class="exp-code-chip">{{ a.expense_code }}</span> {{ item_name(a.expense_code) }}</dd>
+    <dt>Вартість одиниці</dt><dd>{{ amoney(a.unit_cost) }} {{ a.currency }}{% if a.currency != cur and cost is not none %}
+      <span class="muted">≈ {{ amoney(cost) }} {{ cur }} за курсом 1С на дату надходження</span>{% endif %}</dd>
+    <dt>Відділ</dt><dd>{{ dept_name(a.department) if a.department else '—' }}</dd>
+    <dt>Працівник</dt><dd>{{ a.employee_name or '—' }}</dd>
+    <dt>Надійшло</dt><dd>{{ a.received_on | d }} · {{ a.received_by_name or a.received_by }}
+      {% if req %} · заявка {% if can_view_request %}<a href="{{ url_for('requests.request_card', request_id=req.id) }}">№ {{ reqno(req.number) }}</a>{% else %}№ {{ reqno(req.number) }}{% endif %}{% else %} · додано вручну{% endif %}</dd>
+    {% if a.note %}<dt>Примітка</dt><dd>{{ a.note }}</dd>{% endif %}
+    {% if a.onec_state %}<dt>1С</dt><dd>{{ a.onec_state }}{% if a.onec_ref %} · {{ a.onec_ref }}{% endif %}</dd>{% endif %}
+  </dl>
+  <h2>Історія</h2>
+  <ul class="as-events">
+    {% for e in events %}
+    <li><span class="muted">{{ e.at | dt }}</span> · <strong>{{ EVENTS.get(e.action, e.action) }}</strong> · {{ e.user_name }}
+      {% if e.department %} · {{ dept_name(e.department) }}{% endif %}{% if e.employee_name %} · {{ e.employee_name }}{% endif %}
+      {% if e.comment %}<div class="muted">{{ e.comment }}</div>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}

@@ -98,6 +98,10 @@ def budget_rows(expense_code, paid_since):
         return [derive.light(r) for r in _REQUESTS.values() if ok(r)]
 
 
+def asset_request_ids(state):
+    return sorted(_ids_where(lambda r: derive.assets_state(r) == state))
+
+
 def last_accountant_type(email):
     rows = sorted((r for r in _REQUESTS.values() if wf.is_author(r, email)), key=lambda r: r["id"])
     rows.sort(key=lambda r: r["created_at"], reverse=True)

@@ -8,6 +8,7 @@ from datetime import timedelta
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, send_file, session, url_for
 
 import app_settings
+import assets
 import budget
 import clock
 import counterparties
@@ -139,6 +140,7 @@ def route_preview(request_id=None, *, context):
            "lines": [None] * min(int(a.get("lines")) if (a.get("lines") or "").isdigit() else 0, 200)}
     if invoices_on() and not kind_question_on():
         req["payment_kind"] = derive_kind(req["expense_code"], dept)
+    req.pop("assets", None)  # рядки активів у формі ще не збережені — перевіряються при відправці
     budget_snapshot(req)
     rs = _route_settings(req)
     steps, notes = [], []
@@ -245,6 +247,15 @@ def request_card(request_id=None, *, context):
             req["lines"] = existing.get("lines") or []  # блоку рахунків немає — збережене лишається як є
         if use_invoices and "lines" not in errors and (problem := lines_error(req)):
             errors["lines"] = problem
+        if assets.enabled() and "assets_sent" in request.form:
+            # Активи — лише за статтею з активами; змінили статтю на іншу — рядки прибираються
+            if assets.applies(req):
+                req["assets"], req["assets_none"], problem = assets.parse_lines(request.form)
+                problem = problem or assets.lines_error(req)
+                if problem:
+                    errors["assets"] = problem
+            else:
+                req["assets"], req["assets_none"] = [], False
         if not errors and request.form.get("action") == "submit":
             budget_snapshot(req)  # залишок бюджету статті на момент відправки — для правила й картки заявки
             errors = submit_requirements(req)  # вимоги з налаштувань — лише при відправці; зберегти можна й без них
@@ -261,6 +272,8 @@ def request_card(request_id=None, *, context):
         if not errors:
             for line in req["lines"]:
                 line.pop("amount_raw", None)
+            if "assets" in req:
+                req["assets"] = assets.clean_for_save(req["assets"])
             req.pop("accountant_hint", None)
             action = request.form.get("action")
             if req["id"] is None:
@@ -304,7 +317,8 @@ def request_card(request_id=None, *, context):
 
 
 # Кроки нових дизайнів картки й поля кожного: помилка сервера відкриває крок із першою помилкою
-STEP_FIELDS = {"start": ("department", "payment_kind"), "who": ("counterparty_id", "expense_code"), "lines": ("lines",),
+STEP_FIELDS = {"start": ("department", "payment_kind"), "who": ("counterparty_id", "expense_code", "assets"),
+               "lines": ("lines",),
                "amount": ("amount", "currency", "pay_date", "payment_form", "organization_id", "payer", "accountant_type"),
                "note": ("note",), "review": ("documents",)}
 
@@ -380,6 +394,16 @@ def _render_card(req, existing, errors, user, roles, budget_items, contractor_li
         dept_options=org_structure.request_departments_of(user["oid"]),
         head_approves=dept_settings.head_approves(req.get("department")),
         lines_required=lines_required(req),
+        # Матеріальні активи (assets.py): блок у «Кому і за що» за статтями з активами
+        assets_on=assets.enabled(),
+        asset_codes=sorted(assets.items()) if assets.enabled() else [],
+        asset_lines=req.get("assets") or [],
+        asset_state=assets.state(req) if req.get("id") else None,
+        asset_received=req.get("assets_received"),
+        asset_can_receive=bool(req.get("id")) and assets.state(req) == "expected"
+        and assets.can_manage(req.get("expense_code"), user["email"], roles),
+        asset_threshold=assets.threshold_text(),
+        asset_min=f"{assets.money(assets.min_amount())} {assets.currency()}",
         invoices_on=use_invoices,
         ask_kind=ask_kind,
         lines_mode="kind" if ask_kind else (app_settings.get("invoices_block") if use_invoices else "hide"),
