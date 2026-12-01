@@ -315,6 +315,12 @@ assets_t = sa.Table(
     sa.Column("onec_state", sa.Unicode(20)),           # передано в 1С (етап 3)
     sa.Column("onec_ref", sa.Unicode(100)),            # інвентарний номер / документ 1С
     sa.Column("note", sa.UnicodeText),
+    sa.Column("current_value", sa.Numeric(18, 2)),     # поточна (ринкова) вартість одиниці — переоцінка, інвентаризація
+    sa.Column("current_currency", sa.Unicode(3)),
+    sa.Column("current_on", sa.Date),
+    sa.Column("disposed_on", sa.Date),                 # списано
+    sa.Column("disposed_reason", sa.UnicodeText),
+    sa.Column("inventory_on", sa.Date),                # остання інвентаризація
 )
 sa.Index("ix_assets_request", assets_t.c.request_id)
 sa.Index("ix_assets_code", assets_t.c.expense_code)
@@ -330,6 +336,27 @@ asset_events_t = sa.Table(
     sa.Column("department", sa.Unicode(64)),
     sa.Column("employee_name", sa.Unicode(200)),
     sa.Column("comment", sa.UnicodeText),
+    sa.Column("event_on", sa.Date),                    # дата операції (переміщення, списання…), може бути раніше за at
+    sa.Column("value", sa.Numeric(18, 2)),             # переоцінка / інвентаризація: нова вартість одиниці
+    sa.Column("currency", sa.Unicode(3)),
+    sa.Column("ref", sa.Integer),                      # інвентаризація (asset_inventories.id)
+)
+sa.Index("ix_asset_events_ref", asset_events_t.c.ref)
+
+asset_inventories_t = sa.Table(
+    "asset_inventories", metadata,  # проведені інвентаризації: підсумок; рядки — події активів з ref
+    sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("at", DateTime2),
+    sa.Column("held_on", sa.Date),
+    sa.Column("user_email", sa.Unicode(320)),
+    sa.Column("user_name", sa.Unicode(200)),
+    sa.Column("department", sa.Unicode(64)),           # порожньо — усі відділи
+    sa.Column("expense_code", sa.Unicode(64)),         # порожньо — усі статті людини
+    sa.Column("total", sa.Integer),
+    sa.Column("found", sa.Integer),
+    sa.Column("missing", sa.Integer),
+    sa.Column("valued", sa.Integer),
+    sa.Column("note", sa.UnicodeText),
 )
 
 sessions_t = sa.Table(

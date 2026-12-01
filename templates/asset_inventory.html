@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}Інвентаризація № {{ inv_.id }}{% endblock %}
+{% block main_class %}wide{% endblock %}
+
+{% block content %}
+<div class="card assets-page">
+  <div class="toolbar">
+    <h1 style="margin:0">Інвентаризація № {{ inv_.id }}</h1>
+    <span class="muted">{{ inv_.held_on | d }} · {{ dept_name(inv_.department) if inv_.department else 'усі відділи' }}
+      · {% if inv_.expense_code %}<span class="exp-code-chip">{{ inv_.expense_code }}</span> {{ item_name(inv_.expense_code) }}{% else %}усі статті{% endif %}
+      · провів {{ inv_.user_name }}</span>
+    <span class="spacer"></span>
+    <a href="{{ url_for('assets.index', tab='inventories') }}" class="btn btn-sm">До інвентаризацій</a>
+  </div>
+  <p class="as-hint">Перевірено <strong>{{ inv_.total }}</strong> · є в наявності <strong>{{ inv_.found }}</strong>
+    · не знайдено <strong>{{ inv_.missing }}</strong> · з ринковою вартістю <strong>{{ inv_.valued }}</strong>
+    {% if inv_.note %}<br><span class="muted">{{ inv_.note }}</span>{% endif %}</p>
+  <div class="table-wrap">
+  <table class="stack sortable as-inventory-result">
+    <thead><tr><th>№</th><th>Найменування</th><th>Результат</th><th>Відділ</th><th>Працівник</th><th class="num">Ринкова вартість од.</th><th>Зараз</th></tr></thead>
+    <tbody>
+      {% for ln in lines %}
+      <tr>
+        <td data-label="№"><a href="{{ url_for('assets.card', asset_id=ln.a.id) }}">{{ inv(ln.a.id) }}</a></td>
+        <td data-label="Найменування">{{ ln.a.name }}</td>
+        <td data-label="Результат">{% if ln.e.action == 'inv_found' %}<span class="badge green">є</span>{% else %}<span class="badge amber">не знайдено</span>{% endif %}</td>
+        <td data-label="Відділ">{{ dept_name(ln.e.department) if ln.e.department else '—' }}</td>
+        <td data-label="Працівник">{{ ln.e.employee_name or '—' }}</td>
+        <td data-label="Ринкова вартість" class="num">{% if ln.e.value is not none %}{{ amoney(ln.e.value) }} {{ ln.e.currency }}{% else %}—{% endif %}</td>
+        <td data-label="Зараз"><span class="badge {{ STATUS_COLORS[ln.a.status] }}">{{ STATUSES[ln.a.status] }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

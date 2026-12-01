@@ -1,0 +1,26 @@
+{# Еквівалент вартості у валюті порогів за останнім курсом 1С (assets.rates_for_js): поле з data-equiv="<id підказки>"
+   і поруч select валюти (той самий .money-input). Порахувати на сервері все одно можна — це лише підказка. #}
+<script type="application/json" id="asset-rates">{{ asset_rates | tojson }}</script>
+<script>
+(function () {
+  const data = JSON.parse(document.getElementById('asset-rates').textContent || '{}');
+  const num = s => { const n = parseFloat(String(s || '').replace(/[\s\u00a0\u202f]/g, '').replace(',', '.')); return isNaN(n) ? null : n; };
+  const fmt = n => n.toLocaleString('uk-UA', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  document.querySelectorAll('input[data-equiv]').forEach(input => {
+    const hint = document.getElementById(input.dataset.equiv);
+    const select = input.closest('.money-input').querySelector('select');
+    const base = hint.textContent;
+    function update() {
+      const v = num(input.value), cur = select.value, to = data.currency;
+      if (v === null || v <= 0) { hint.textContent = base; return; }
+      if (cur === to) { hint.textContent = `${fmt(v)} ${to}`; return; }
+      const src = data.rates[cur], dst = data.rates[to];
+      hint.textContent = src && dst ? `≈ ${fmt(v * src / dst)} ${to} за курсом 1С${data.date ? ' на ' + data.date : ''}`
+        : `немає курсу ${src ? to : cur} — еквівалент не порахувати`;
+    }
+    input.addEventListener('input', update);
+    select.addEventListener('change', update);
+    update();
+  });
+})();
+</script>

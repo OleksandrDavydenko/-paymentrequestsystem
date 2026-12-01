@@ -203,6 +203,80 @@ check("below the lower threshold is refused", "лише у витрати" in ht
 login("ini@ftpua.com")
 check("initiator cannot add", status("/assets/new") == 403)
 
+# ---------- етап 2: первісна вартість у ручному додаванні
+login("hr@ftpua.com")
+html = page("/assets/new")
+check("manual add: initial cost with currency and live equivalent", "Первісна вартість одиниці" in html
+      and 'id="asset-rates"' in html and 'data-equiv="as-price-equiv"' in html)
+
+# ---------- етап 2: дії з активами
+l1, l2, srv = (u["id"] for u in assets.list_assets(request_id=rid))
+dep2 = next(d for d in departments.get_map() if d != dep)
+login("it@ftpua.com")
+html = page(f"/assets/{l1}")
+check("card: responsible gets move / revalue / write off, no delete", "/assets/op/move" in html and "/assets/op/revalue" in html
+      and "/assets/op/writeoff" in html and "/assets/op/delete" not in html)
+html = page(f"/assets/op/delete?ids={l1}")
+check("delete is admin only", "лише адміністратор" in html and assets.get(l1)["status"] == "in_use")
+html = c.post("/assets/op/move", data={"ids": [l1, l2], "department": "", "on": today.isoformat()},
+              follow_redirects=True).get_data(as_text=True)
+check("move without department is refused", "Виберіть відділ" in html and assets.get(l1)["department"] == dep)
+html = c.post("/assets/op/move", data={"ids": [l1, l2], "department": dep2, "on": today.isoformat(), "comment": "переїзд"},
+              follow_redirects=True).get_data(as_text=True)
+ev = assets.events_of(l1)[-1]
+check("two laptops moved at once, employee cleared, event with the previous place",
+      "Переміщено" in html and all(assets.get(i)["department"] == dep2 and not assets.get(i)["employee_name"] for i in (l1, l2))
+      and ev["action"] == "moved" and ev["department"] == dep2 and "було:" in ev["comment"] and "переїзд" in ev["comment"])
+c.post("/assets/op/revalue", data={"ids": srv, "value": "4 500", "currency": "USD", "on": today.isoformat()})
+a = assets.get(srv)
+check("revaluation: current value set, initial cost and category kept", Decimal(a["current_value"]) == Decimal("4500")
+      and Decimal(a["unit_cost"]) == Decimal("6000") and assets.category_of(a) == "fa"
+      and assets.events_of(srv)[-1]["action"] == "revalued" and "первісна" in assets.events_of(srv)[-1]["comment"])
+html = c.post("/assets/op/writeoff", data={"ids": srv, "on": today.isoformat(), "comment": ""},
+              follow_redirects=True).get_data(as_text=True)
+check("write off needs a reason", "причину списання" in html and assets.get(srv)["status"] == "in_use")
+c.post("/assets/op/writeoff", data={"ids": srv, "on": today.isoformat(), "comment": "згорів блок живлення"})
+a = assets.get(srv)
+check("written off with reason and date", a["status"] == "written_off" and a["disposed_reason"] == "згорів блок живлення")
+check("register: written off only under its filter", "Сервер" not in page("/assets?tab=register")
+      and "Сервер" in page("/assets?tab=register&st=written_off"))
+html = page(f"/assets/op/move?ids={srv}")
+check("no moves for a written-off asset", "недоступно" in html)
+login("hr@ftpua.com")
+page(f"/assets/op/move?ids={l1}")
+check("other responsible cannot touch foreign assets", assets.get(l1)["department"] == dep2)
+
+# ---------- етап 2: інвентаризація
+login("it@ftpua.com")
+html = page("/assets/inventory/new")
+check("inventory form lists active assets only", "Ноутбук Lenovo" in html and "Сервер" not in html)
+html = c.post("/assets/inventory/new", data={"ids": [l1, l2], f"found-{l1}": "1", f"value-{l1}": "1200",
+                                              "currency": "USD", "held_on": today.isoformat(), "note": "комісія"},
+              follow_redirects=True).get_data(as_text=True)
+check("inventory held: found / missing, market value saved", "Інвентаризацію № 1 проведено" in html
+      and assets.get(l1)["status"] == "in_use" and Decimal(assets.get(l1)["current_value"]) == Decimal("1200")
+      and assets.get(l2)["status"] == "missing" and assets.get(l1)["inventory_on"] == today)
+check("inventory card and list", "не знайдено" in page("/assets/inventory/1") and "№ 1" in page("/assets?tab=inventories"))
+check("missing stays among active (with a mark)", "Не знайдено" in page("/assets?tab=register&st=missing"))
+c.post("/assets/inventory/new", data={"ids": [l1, l2], f"found-{l1}": "1", f"found-{l2}": "1",
+                                      "currency": "USD", "held_on": today.isoformat()})
+check("found on the next inventory -> back in use", assets.get(l2)["status"] == "in_use"
+      and Decimal(assets.get(l1)["current_value"]) == Decimal("1200"))
+html = page(f"/assets/{l1}")
+check("asset history: receipt, move, inventories", "Надходження із заявки" in html and "Переміщення" in html
+      and "Інвентаризація: є в наявності" in html and "інвентаризація № 1" in html)
+
+# ---------- етап 2: видалення (адміністратор)
+login("adm@ftpua.com")
+html = c.post("/assets/op/delete", data={"ids": l2, "comment": "дубль"}, follow_redirects=True).get_data(as_text=True)
+check("delete needs confirmation", "Підтвердьте видалення" in html and assets.get(l2)["status"] == "in_use")
+c.post("/assets/op/delete", data={"ids": l2, "comment": "дубль", "confirm": "1"}, follow_redirects=True)  # і повідомлення
+check("deleted by admin: hidden from the register, kept with history", assets.get(l2)["status"] == "deleted"
+      and assets.events_of(l2)[-1]["action"] == "deleted" and assets.inv_label(l2) not in page("/assets?tab=register")
+      and assets.inv_label(l2) in page("/assets?tab=register&st=deleted"))
+login("it@ftpua.com")
+check("deleted asset: not visible to others", status(f"/assets/{l2}") == 404)
+
 # ---------- вимкнути знову: усе зникає, дані лишаються
 login("adm@ftpua.com")
 c.post("/admin/settings", data={"tab": "assets", "asset_items_sent": "1", "assets_currency": "USD",

@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+
+{% block title %}Інвентаризація активів{% endblock %}
+{% block main_class %}wide{% endblock %}
+
+{% block content %}
+<div class="card assets-page">
+  <div class="toolbar"><h1 style="margin:0">Інвентаризація</h1></div>
+  <p class="muted as-hint">Виберіть, що перевіряєте, позначте активи, які є в наявності, і за бажанням впишіть ринкову
+    вартість одиниці. Не позначені стануть «не знайдено» — їх можна знайти на наступній інвентаризації або списати.
+    Кожен результат запишеться в історію активу.</p>
+  <form method="get" class="as-filters">
+    <select name="dep" aria-label="Відділ" onchange="this.form.submit()" class="{{ 'is-active' if dep }}">
+      <option value="">Усі відділи</option>
+      {% for d in departments %}<option value="{{ d.code }}" {{ 'selected' if dep == d.code }}>{{ d.name }}</option>{% endfor %}
+    </select>
+    {% if codes | length > 1 %}
+    <select name="code" aria-label="Стаття" onchange="this.form.submit()" class="{{ 'is-active' if code }}">
+      <option value="">Усі мої статті</option>
+      {% for c in codes %}<option value="{{ c }}" {{ 'selected' if code == c }}>{{ c }} — {{ item_name(c) }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <noscript><button type="submit" class="btn btn-sm">Показати</button></noscript>
+  </form>
+</div>
+
+<form method="post" class="card assets-page as-inventory" novalidate><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="dep" value="{{ dep }}"><input type="hidden" name="code" value="{{ code }}">
+  {% if rows %}
+  <div class="as-bulk">
+    <span class="muted"><span id="inv-found">0</span> з {{ rows | length }} — є в наявності</span>
+    <button type="button" class="btn btn-sm" id="inv-all">Позначити всі</button>
+    <button type="button" class="btn btn-sm" id="inv-none">Зняти всі</button>
+  </div>
+  <div class="table-wrap">
+  <table class="stack as-inventory-table">
+    <thead><tr><th class="as-check">Є</th><th>№</th><th>Найменування</th><th>Відділ</th><th>Працівник</th>
+      <th class="num">Поточна, {{ cur }}</th><th class="num">Ринкова вартість од.</th></tr></thead>
+    <tbody>
+      {% for a in rows %}
+      <tr>
+        <td class="as-check" data-label="Є"><input type="hidden" name="ids" value="{{ a.id }}">
+          <input type="checkbox" name="found-{{ a.id }}" value="1" class="inv-found" {{ 'checked' if f['found-' ~ a.id] }} aria-label="{{ inv(a.id) }} є в наявності"></td>
+        <td data-label="№"><div><a href="{{ url_for('assets.card', asset_id=a.id) }}" target="_blank">{{ inv(a.id) }}</a>
+          {% if a.status == 'missing' %}<div class="as-sub"><span class="badge amber">не знайдено раніше</span></div>{% endif %}</div></td>
+        <td data-label="Найменування">{{ a.name }}</td>
+        <td data-label="Відділ">{{ dept_name(a.department) if a.department else '—' }}</td>
+        <td data-label="Працівник">{{ a.employee_name or '—' }}</td>
+        <td data-label="Поточна" class="num">{{ amoney(a.cost_now) }}</td>
+        <td data-label="Ринкова вартість" class="num"><input type="text" inputmode="decimal" name="value-{{ a.id }}" value="{{ f['value-' ~ a.id] or '' }}"
+            class="as-price" autocomplete="off" placeholder="не змінювати"></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if errors.value %}<p class="err">{{ errors.value }}</p>{% endif %}
+  <div class="form-grid as-op-fields">
+    <div class="field"><label for="inv-date" class="req">Дата інвентаризації</label>
+      <input type="date" id="inv-date" name="held_on" value="{{ f.held_on or today.isoformat() }}" max="{{ today.isoformat() }}" class="{{ 'invalid' if errors.held_on }}">
+      {% if errors.held_on %}<span class="err">{{ errors.held_on }}</span>{% endif %}</div>
+    <div class="field"><label for="inv-cur">Валюта ринкової вартості</label>
+      <select id="inv-cur" name="currency">{% for c in CURRENCIES %}<option value="{{ c }}" {{ 'selected' if (f.currency or cur) == c }}>{{ c }}</option>{% endfor %}</select></div>
+    <div class="field full"><label for="inv-note">Примітка</label>
+      <input type="text" id="inv-note" name="note" maxlength="500" value="{{ f.note or '' }}" placeholder="Комісія, наказ…"></div>
+  </div>
+  <div class="as-actions">
+    <a href="{{ url_for('assets.index', tab='inventories') }}" class="btn">Скасувати</a>
+    <button type="submit" class="btn btn-primary">Провести інвентаризацію</button>
+  </div>
+  {% else %}
+  <p class="empty">{% if errors.ids %}{{ errors.ids }}{% else %}Діючих активів за цими умовами немає.{% endif %}</p>
+  {% endif %}
+</form>
+<script>
+(function () {
+  const boxes = [...document.querySelectorAll('.inv-found')];
+  const out = document.getElementById('inv-found');
+  if (!out) return;
+  const update = () => { out.textContent = boxes.filter(b => b.checked).length; };
+  boxes.forEach(b => b.addEventListener('change', update));
+  document.getElementById('inv-all').addEventListener('click', () => { boxes.forEach(b => { b.checked = true; }); update(); });
+  document.getElementById('inv-none').addEventListener('click', () => { boxes.forEach(b => { b.checked = false; }); update(); });
+  update();
+})();
+</script>
+{% endblock %}

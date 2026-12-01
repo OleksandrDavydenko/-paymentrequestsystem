@@ -7,6 +7,7 @@
 <nav class="tabs" aria-label="Розділи">
   <a href="{{ url_for('assets.index', tab='expected') }}" class="tab {{ 'active' if tab == 'expected' }}">Чекають надходження{% if expected %} <span class="count">{{ expected | length }}</span>{% endif %}</a>
   <a href="{{ url_for('assets.index', tab='register') }}" class="tab {{ 'active' if tab == 'register' }}">Реєстр</a>
+  <a href="{{ url_for('assets.index', tab='inventories') }}" class="tab {{ 'active' if tab == 'inventories' }}">Інвентаризації</a>
 </nav>
 
 {% if tab == 'expected' %}
@@ -44,16 +45,54 @@
   {% endif %}
 </div>
 
+{% elif tab == 'inventories' %}
+<div class="card assets-page">
+  <div class="toolbar">
+    <h1 style="margin:0">Інвентаризації</h1>
+    <span class="spacer"></span>
+    {% if can_add %}<a href="{{ url_for('assets.inventory_new') }}" class="btn btn-primary btn-sm">Провести інвентаризацію</a>{% endif %}
+  </div>
+  <p class="muted as-hint">Перевірка наявності за відділом і статтею: що є — лишається в експлуатації (можна вписати ринкову
+    вартість), чого немає — стає «не знайдено». Знайшовся пізніше — позначте на наступній інвентаризації, втрачено — спишіть.</p>
+  {% if inventories %}
+  <div class="table-wrap">
+  <table class="stack as-inventories">
+    <thead><tr><th>№</th><th>Дата</th><th>Відділ</th><th>Стаття</th><th class="num">Перевірено</th><th class="num">Є</th>
+      <th class="num">Не знайдено</th><th class="num">Оцінено</th><th>Провів</th></tr></thead>
+    <tbody>
+      {% for i in inventories %}
+      <tr>
+        <td data-label="№"><a href="{{ url_for('assets.inventory_card', inventory_id=i.id) }}">№ {{ i.id }}</a></td>
+        <td data-label="Дата">{{ i.held_on | d }}</td>
+        <td data-label="Відділ">{{ dept_name(i.department) if i.department else 'усі' }}</td>
+        <td data-label="Стаття">{% if i.expense_code %}<span class="exp-code-chip" title="{{ item_name(i.expense_code) }}">{{ i.expense_code }}</span>{% else %}усі{% endif %}</td>
+        <td data-label="Перевірено" class="num">{{ i.total }}</td>
+        <td data-label="Є" class="num">{{ i.found }}</td>
+        <td data-label="Не знайдено" class="num">{% if i.missing %}<span class="badge amber">{{ i.missing }}</span>{% else %}0{% endif %}</td>
+        <td data-label="Оцінено" class="num">{{ i.valued }}</td>
+        <td data-label="Провів">{{ i.user_name }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">Інвентаризацій ще не проводили.</p>
+  {% endif %}
+</div>
+
 {% else %}
 <div class="card assets-page">
   <div class="toolbar">
     <h1 style="margin:0">Реєстр активів</h1>
     <span class="muted">{{ rows | length }} од.{% if own_only %} · ваші статті{% endif %}</span>
     <span class="spacer"></span>
-    {% if can_add %}<a href="{{ url_for('assets.new') }}" class="btn btn-sm">Додати вручну</a>{% endif %}
+    {% if can_add %}<a href="{{ url_for('assets.inventory_new') }}" class="btn btn-sm">Інвентаризація</a>
+    <a href="{{ url_for('assets.new') }}" class="btn btn-sm">Додати вручну</a>{% endif %}
   </div>
   <form method="get" class="as-filters">
     <input type="hidden" name="tab" value="register">
+    {% if flt.st != 'active' %}<input type="hidden" name="st" value="{{ flt.st }}">{% endif %}
     <input type="search" name="q" value="{{ flt.q }}" placeholder="Назва, працівник, МА-…" aria-label="Пошук">
     {% if item_codes | length > 1 %}
     <select name="code" aria-label="Стаття" class="{{ 'is-active' if flt.code }}" onchange="this.form.submit()">
@@ -69,25 +108,43 @@
       <a class="chip {{ 'active' if not flt.cat }}" href="{{ url_with({'cat': None, 'tab': 'register'}) }}">Усі</a>
       {% for k, label in CATEGORIES.items() %}<a class="chip {{ 'active' if flt.cat == k }}" href="{{ url_with({'cat': k, 'tab': 'register'}) }}" title="{{ CATEGORY_HINTS[k] }}">{{ label }}</a>{% endfor %}
     </div>
+    <div class="chips">
+      {% for k, label in STATES.items() if k != 'deleted' or 'admin' in roles %}<a class="chip {{ 'active' if flt.st == k }}" href="{{ url_with({'st': None if k == 'active' else k, 'tab': 'register'}) }}">{{ label }}</a>{% endfor %}
+    </div>
     <noscript><button type="submit" class="btn btn-sm">Показати</button></noscript>
   </form>
-  <p class="muted as-hint">{{ threshold_text }}. Категорія — за поточними порогами («Налаштування → Активи»).
-    {% for k, label in CATEGORIES.items() %}{{ label }}: <strong>{{ amoney(totals[k]) }} {{ cur }}</strong>{{ ' · ' if not loop.last }}{% endfor %}</p>
+  <p class="muted as-hint">{{ threshold_text }}. Категорія — за поточними порогами й первісною вартістю («Налаштування →
+    Активи»). {% for k, label in CATEGORIES.items() %}{{ label }}: <strong>{{ amoney(totals[k].first) }} {{ cur }}</strong>{% if totals[k].now | round(2) != totals[k].first | round(2) %} (зараз {{ amoney(totals[k].now) }}){% endif %}{{ ' · ' if not loop.last }}{% endfor %}</p>
   {% if rows %}
+  <form method="get" id="as-select-form">
+  {% if can_select %}
+  <div class="as-bulk" id="as-bulk">
+    <span class="muted" id="as-bulk-count">Позначте активи, щоб діяти з кількома одразу</span>
+    <button type="submit" class="btn btn-sm" formaction="{{ url_for('assets.operation', op='move') }}" disabled>Перемістити</button>
+    <button type="submit" class="btn btn-sm" formaction="{{ url_for('assets.operation', op='revalue') }}" disabled>Переоцінити</button>
+    <button type="submit" class="btn btn-sm" formaction="{{ url_for('assets.operation', op='writeoff') }}" disabled>Списати</button>
+    {% if 'admin' in roles %}<button type="submit" class="btn btn-sm btn-danger" formaction="{{ url_for('assets.operation', op='delete') }}" disabled>Видалити</button>{% endif %}
+  </div>
+  {% endif %}
   <div class="table-wrap">
   <table class="stack sortable as-register">
-    <thead><tr><th>№</th><th>Найменування</th><th>Категорія</th><th>Стаття</th><th>Відділ</th><th>Працівник</th>
-      <th class="num">Вартість</th><th>Надійшло</th></tr></thead>
+    <thead><tr>{% if can_select %}<th class="as-check"><input type="checkbox" id="as-check-all" aria-label="Позначити всі"></th>{% endif %}
+      <th>№</th><th>Найменування</th><th>Категорія</th><th>Стаття</th><th>Відділ</th><th>Працівник</th>
+      <th class="num">Первісна</th><th class="num">Поточна, {{ cur }}</th><th>Надійшло</th></tr></thead>
     <tbody>
       {% for a in rows %}
       <tr>
-        <td data-label="№"><a href="{{ url_for('assets.card', asset_id=a.id) }}">{{ inv(a.id) }}</a></td>
+        {% if can_select %}<td class="as-check">{% if a.selectable %}<input type="checkbox" name="ids" value="{{ a.id }}" aria-label="Позначити {{ inv(a.id) }}">{% endif %}</td>{% endif %}
+        <td data-label="№"><div><a href="{{ url_for('assets.card', asset_id=a.id) }}">{{ inv(a.id) }}</a>
+          {% if a.status != 'in_use' %}<div class="as-sub"><span class="badge {{ STATUS_COLORS[a.status] }}">{{ STATUSES[a.status] }}</span></div>{% endif %}</div></td>
         <td data-label="Найменування">{{ a.name }}</td>
         <td data-label="Категорія"><span class="badge {{ 'blue' if a.category_now == 'fa' else 'grey' }}">{{ CATEGORIES[a.category_now] }}</span></td>
         <td data-label="Стаття"><span class="exp-code-chip" title="{{ item_name(a.expense_code) }}">{{ a.expense_code }}</span></td>
         <td data-label="Відділ">{{ dept_name(a.department) if a.department else '—' }}</td>
         <td data-label="Працівник">{{ a.employee_name or '—' }}</td>
-        <td data-label="Вартість" class="num" data-sort="{{ a.unit_cost }}">{{ amoney(a.unit_cost) }} {{ a.currency }}</td>
+        <td data-label="Первісна" class="num" data-sort="{{ a.cost_usd or a.unit_cost }}">{{ amoney(a.unit_cost) }} {{ a.currency }}</td>
+        <td data-label="Поточна" class="num" data-sort="{{ a.cost_now or 0 }}"><div>{{ amoney(a.cost_now) }}
+          {% if a.current_on %}<div class="muted as-sub">оцінка {{ a.current_on | d }}</div>{% endif %}</div></td>
         <td data-label="Надійшло" data-sort="{{ a.received_on }}"><div>{{ a.received_on | d }}
           <div class="muted as-sub">{% if a.request_id %}заявка{% else %}вручну{% endif %}</div></div></td>
       </tr>
@@ -95,10 +152,32 @@
     </tbody>
   </table>
   </div>
+  </form>
   {% else %}
-  <p class="empty">{% if flt.q or flt.code or flt.dep or flt.cat %}За цими умовами активів немає.{% else %}Реєстр порожній: активи
+  <p class="empty">{% if flt.q or flt.code or flt.dep or flt.cat or flt.st != 'active' %}За цими умовами активів немає.{% else %}Реєстр порожній: активи
     з'являться, коли відповідальні підтвердять надходження за заявками або додадуть їх вручну.{% endif %}</p>
   {% endif %}
 </div>
+{% if can_select %}
+<script>
+(function () {  // вибір активів для дій з кількома одразу
+  const form = document.getElementById('as-select-form');
+  if (!form) return;
+  const boxes = () => [...form.querySelectorAll('input[name=ids]')];
+  const all = document.getElementById('as-check-all');
+  const count = document.getElementById('as-bulk-count');
+  const base = count.textContent;
+  function update() {
+    const n = boxes().filter(b => b.checked).length;
+    count.textContent = n ? `Вибрано: ${n}` : base;
+    form.querySelectorAll('#as-bulk button').forEach(b => { b.disabled = !n; });
+    if (all) all.checked = n && n === boxes().length;
+  }
+  form.addEventListener('change', e => { if (e.target.name === 'ids') update(); });
+  if (all) all.addEventListener('change', () => { boxes().forEach(b => { b.checked = all.checked; }); update(); });
+  update();
+})();
+</script>
+{% endif %}
 {% endif %}
 {% endblock %}

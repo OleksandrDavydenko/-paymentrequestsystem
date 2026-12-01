@@ -20,9 +20,15 @@
     <div class="field"><label for="as-qty" class="req">Кількість</label>
       <input type="text" inputmode="numeric" id="as-qty" name="qty" value="{{ f.qty or '1' }}" class="{{ 'invalid' if errors.qty }}">
       {% if errors.qty %}<span class="err">{{ errors.qty }}</span>{% endif %}</div>
-    <div class="field"><label for="as-price" class="req">Ціна за одиницю</label>
-      <span class="as-money"><input type="text" inputmode="decimal" id="as-price" name="price" value="{{ f.price or '' }}" class="{{ 'invalid' if errors.price }}">
-        <select name="currency" aria-label="Валюта">{% for c in CURRENCIES %}<option value="{{ c }}" {{ 'selected' if (f.currency or default_currency) == c }}>{{ c }}</option>{% endfor %}</select></span>
+    <div class="field"><label for="as-price" class="req">Первісна вартість одиниці</label>
+      <div>
+        <div class="money-input as-money {{ 'invalid' if errors.price }}">
+          <input type="text" inputmode="decimal" id="as-price" name="price" value="{{ f.price or '' }}" placeholder="0,00"
+                 autocomplete="off" class="{{ 'invalid' if errors.price }}" data-equiv="as-price-equiv">
+          <select name="currency" id="as-currency" aria-label="Валюта">{% for c in CURRENCIES %}<option value="{{ c }}" {{ 'selected' if (f.currency or default_currency) == c }}>{{ c }}</option>{% endfor %}</select>
+        </div>
+        <span class="field-hint" id="as-price-equiv">за що купили; у валюті порогів перерахується за курсом 1С</span>
+      </div>
       {% if errors.price %}<span class="err">{{ errors.price }}</span>{% endif %}
       {% if errors.currency %}<span class="err">{{ errors.currency }}</span>{% endif %}</div>
     <div class="field"><label for="as-dep" class="req">Відділ</label>
@@ -47,4 +53,5 @@
     <button type="submit" class="btn btn-primary">Додати в реєстр</button>
   </div>
 </form>
+{% include "_asset_equiv.html" %}
 {% endblock %}

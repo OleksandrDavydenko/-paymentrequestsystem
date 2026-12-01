@@ -24,6 +24,7 @@ import sqlalchemy as sa
 import app_settings
 import clock
 import db_sql
+import departments
 import rates
 import storage as db
 import workflow as wf
@@ -31,8 +32,13 @@ import workflow as wf
 CURRENCIES = ("USD", "EUR", "UAH")
 CATEGORIES = {"mshp": "МШП", "fa": "ОЗ"}
 CATEGORY_HINTS = {"mshp": "малоцінні: одразу у витрати, облік кількісний", "fa": "основний засіб: оприбуткування в 1С"}
-STATUSES = {"in_use": "В експлуатації", "written_off": "Списано"}
-EVENTS = {"received": "Надходження із заявки", "manual": "Додано вручну"}
+STATUSES = {"in_use": "В експлуатації", "missing": "Не знайдено", "written_off": "Списано", "deleted": "Видалено"}
+STATUS_COLORS = {"in_use": "green", "missing": "amber", "written_off": "grey", "deleted": "red"}
+ACTIVE = ("in_use", "missing")  # з такими активами можна працювати: переміщати, переоцінювати, списувати
+EVENTS = {"received": "Надходження із заявки", "manual": "Додано вручну", "moved": "Переміщення",
+          "revalued": "Переоцінка", "written_off": "Списання", "inv_found": "Інвентаризація: є в наявності",
+          "inv_missing": "Інвентаризація: не знайдено", "deleted": "Видалено адміністратором"}
+OPS = {"move": "Перемістити", "revalue": "Переоцінити", "writeoff": "Списати", "delete": "Видалити"}
 MAX_LINES = 50          # рядків активів у заявці
 MAX_QTY = 500           # одиниць в одному рядку (кожна стає рядком реєстру)
 VIEW_ROLES = frozenset({"admin", "cfo"})  # бачать активи всіх статей
@@ -149,6 +155,22 @@ def costs(amount, cur):
     return {f"cost_{c.lower()}": convert(amount, cur, c) for c in CURRENCIES}
 
 
+def rates_for_js():
+    """Курси 1С для підказки-еквівалента у формах (_asset_equiv.html): гривень за одиницю валюти."""
+    latest = rates.latest()
+    out = {"UAH": 1.0}
+    for c in CURRENCIES:
+        if c in latest:
+            out[c] = float(latest[c][0])
+    day = max((d for _, d in latest.values() if d), default="")
+    return {"currency": currency(), "rates": out, "date": f"{day[8:10]}.{day[5:7]}.{day[:4]}" if len(day) >= 10 else ""}
+
+
+def equiv(value, cur):
+    """Сума у валюті порогів (для показу «≈ … USD») або None."""
+    return None if value is None else convert(value, cur)
+
+
 def cost_in(asset, cur=None):
     cur = cur or currency()
     value = asset.get(f"cost_{cur.lower()}")
@@ -255,7 +277,17 @@ def state(req):
 
 ASSET_FIELDS = ("name", "expense_code", "request_id", "unit_cost", "currency", "cost_uah", "cost_usd", "cost_eur",
                 "category", "department", "employee", "employee_name", "status", "source", "received_on",
-                "received_at", "received_by", "received_by_name", "onec_state", "onec_ref", "note")
+                "received_at", "received_by", "received_by_name", "onec_state", "onec_ref", "note", "current_value",
+                "current_currency", "current_on", "disposed_on", "disposed_reason", "inventory_on")
+EVENT_FIELDS = ("at", "user_email", "user_name", "action", "department", "employee_name", "comment", "event_on",
+                "value", "currency", "ref")
+INVENTORY_FIELDS = ("at", "held_on", "user_email", "user_name", "department", "expense_code", "total", "found",
+                    "missing", "valued", "note")
+MONEY_FIELDS = ("unit_cost", "cost_uah", "cost_usd", "cost_eur", "current_value", "value")
+
+
+def _event_row(event):
+    return {f: event.get(f) for f in EVENT_FIELDS}
 
 
 class _MemoryStore:
@@ -263,7 +295,7 @@ class _MemoryStore:
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.assets, self.events, self.next_id = {}, {}, 1
+        self.assets, self.events, self.inventories, self.next_id, self.next_inv = {}, {}, {}, 1, 1
 
     def add(self, rows, event):
         ids = []
@@ -272,9 +304,17 @@ class _MemoryStore:
                 aid = self.next_id
                 self.next_id += 1
                 self.assets[aid] = {**{f: row.get(f) for f in ASSET_FIELDS}, "id": aid}
-                self.events[aid] = [{**event, "asset_id": aid, "seq": 0}]
+                self.events[aid] = [{**_event_row(event), "asset_id": aid, "seq": 0}]
                 ids.append(aid)
         return ids
+
+    def update(self, changes):
+        """[(id, {поле: значення}, подія)] — разом."""
+        with self.lock:
+            for aid, fields, event in changes:
+                self.assets[aid].update(fields)
+                ev = self.events.setdefault(aid, [])
+                ev.append({**_event_row(event), "asset_id": aid, "seq": len(ev)})
 
     def get(self, aid):
         with self.lock:
@@ -292,24 +332,59 @@ class _MemoryStore:
         with self.lock:
             return deepcopy(self.events.get(aid) or [])
 
+    def events_by_ref(self, ref):
+        with self.lock:
+            return [deepcopy(e) for ev in self.events.values() for e in ev if e.get("ref") == ref]
+
+    def add_inventory(self, record):
+        with self.lock:
+            iid = self.next_inv
+            self.next_inv += 1
+            self.inventories[iid] = {**{f: record.get(f) for f in INVENTORY_FIELDS}, "id": iid}
+            return iid
+
+    def inventories_list(self):
+        with self.lock:
+            return sorted((deepcopy(i) for i in self.inventories.values()), key=lambda i: -i["id"])
+
+    def inventory(self, iid):
+        with self.lock:
+            i = self.inventories.get(iid)
+            return deepcopy(i) if i else None
+
 
 class _SqlStore:
-    A, E = db_sql.assets_t, db_sql.asset_events_t
+    A, E, I = db_sql.assets_t, db_sql.asset_events_t, db_sql.asset_inventories_t
 
     def _eng(self):
         return db_sql.engine()
+
+    @staticmethod
+    def _nums(values):
+        for f in MONEY_FIELDS:
+            if f in values:
+                values[f] = db_sql._num(values[f])
+        return values
 
     def add(self, rows, event):
         ids = []
         with self._eng().begin() as c:
             for row in rows:
-                values = {f: row.get(f) for f in ASSET_FIELDS}
-                for f in ("unit_cost", "cost_uah", "cost_usd", "cost_eur"):
-                    values[f] = db_sql._num(values[f])
-                aid = c.execute(self.A.insert().values(**values)).inserted_primary_key[0]
-                c.execute(self.E.insert().values(**event, asset_id=aid, seq=0))
+                aid = c.execute(self.A.insert().values(**self._nums({f: row.get(f) for f in ASSET_FIELDS}))
+                                ).inserted_primary_key[0]
+                c.execute(self.E.insert().values(**self._nums(_event_row(event)), asset_id=aid, seq=0))
                 ids.append(aid)
         return ids
+
+    def update(self, changes):
+        """[(id, {поле: значення}, подія)] — однією транзакцією."""
+        with self._eng().begin() as c:
+            for aid, fields, event in changes:
+                if fields:
+                    c.execute(self.A.update().where(self.A.c.id == aid).values(**self._nums(dict(fields))))
+                seq = c.execute(sa.select(sa.func.max(self.E.c.seq)).where(self.E.c.asset_id == aid)).scalar()
+                c.execute(self.E.insert().values(**self._nums(_event_row(event)), asset_id=aid,
+                                                 seq=0 if seq is None else seq + 1))
 
     def get(self, aid):
         with self._eng().connect() as c:
@@ -332,6 +407,25 @@ class _SqlStore:
             return [dict(r._mapping) for r in c.execute(sa.select(self.E).where(self.E.c.asset_id == aid)
                                                         .order_by(self.E.c.seq))]
 
+    def events_by_ref(self, ref):
+        with self._eng().connect() as c:
+            return [dict(r._mapping) for r in c.execute(sa.select(self.E).where(self.E.c.ref == ref)
+                                                        .order_by(self.E.c.asset_id))]
+
+    def add_inventory(self, record):
+        with self._eng().begin() as c:
+            return c.execute(self.I.insert().values(**{f: record.get(f) for f in INVENTORY_FIELDS})
+                             ).inserted_primary_key[0]
+
+    def inventories_list(self):
+        with self._eng().connect() as c:
+            return [dict(r._mapping) for r in c.execute(sa.select(self.I).order_by(self.I.c.id.desc()))]
+
+    def inventory(self, iid):
+        with self._eng().connect() as c:
+            r = c.execute(sa.select(self.I).where(self.I.c.id == iid)).first()
+        return dict(r._mapping) if r else None
+
 
 _memory = _MemoryStore()
 _sql = _SqlStore()
@@ -353,6 +447,20 @@ def events_of(aid):
     return store().events_of(aid)
 
 
+def events_by_ref(ref):
+    return store().events_by_ref(ref)
+
+
+def inventories(codes=None):
+    """Проведені інвентаризації (новіші вгорі); codes — лише за статтями людини (без статті — «усі мої»: видно всім)."""
+    rows = store().inventories_list()
+    return rows if codes is None else [i for i in rows if not i.get("expense_code") or i["expense_code"] in codes]
+
+
+def inventory(iid):
+    return store().inventory(iid)
+
+
 # ---------------------------------------------------------------- заявки, що чекають надходження
 
 def expected_requests(email, roles, manage_only=False):
@@ -370,9 +478,11 @@ def expected_requests(email, roles, manage_only=False):
 
 # ---------------------------------------------------------------- надходження
 
-def _event(action, user, department=None, employee_name=None, comment=""):
+def _event(action, user, department=None, employee_name=None, comment="", event_on=None, value=None, cur=None,
+           ref=None):
     return {"at": clock.now(), "user_email": user["email"], "user_name": (user.get("name") or user["email"])[:200],
-            "action": action, "department": department, "employee_name": employee_name, "comment": comment or ""}
+            "action": action, "department": department, "employee_name": employee_name, "comment": comment or "",
+            "event_on": event_on or clock.today(), "value": value, "currency": cur, "ref": ref}
 
 
 def _rows(name, code, qty, price, cur, department, employee, user, source, request_id=None, received_on=None,
@@ -419,3 +529,86 @@ def add_manual(name, code, qty, price, cur, department, employee, user, received
     """Додати активи вручну (покупки поза заявками, первинне наповнення реєстру). Повертає id створених."""
     rows = _rows(name, code, qty, price, cur, department, employee, user, "manual", received_on=received_on, note=note)
     return store().add(rows, _event("manual", user, department, (employee or {}).get("name"), note))
+
+
+# ---------------------------------------------------------------- рух і зміни (етап 2)
+# Кожна дія — подія в asset_events (історія активу): хто, коли, дата операції, що змінилося, коментар.
+
+def can_operate(asset, op, email, roles):
+    """Чи можна зробити дію з активом: видалити — лише адміністратор (будь-який, крім уже видаленого); решта — той,
+    хто веде статтю (can_manage), і лише з активом, що в експлуатації або не знайдений."""
+    if not asset:
+        return False
+    if op == "delete":
+        return enabled() and "admin" in roles and asset["status"] != "deleted"
+    return asset["status"] in ACTIVE and can_manage(asset["expense_code"], email, roles)
+
+
+def move(assets_, department, employee, user, on, comment=""):
+    """Перемістити: інший відділ і / або працівник (без працівника — закріплено за відділом)."""
+    emp = employee or {}
+    changes = []
+    for a in assets_:
+        dept_was = departments.get_name(a["department"]) if a.get("department") else "—"
+        before = " · ".join(x for x in (dept_was, a.get("employee_name") or "") if x)
+        changes.append((a["id"], {"department": department, "employee": emp.get("guid"),
+                                  "employee_name": emp.get("name")},
+                        _event("moved", user, department, emp.get("name"), _join(f"було: {before}", comment), on)))
+    store().update(changes)
+
+
+def revalue(assets_, value, cur, user, on, comment=""):
+    """Переоцінка: нова (поточна, ринкова) вартість одиниці. Первісна вартість і категорія МШП / ОЗ не змінюються."""
+    store().update([(a["id"], {"current_value": value, "current_currency": cur, "current_on": on},
+                     _event("revalued", user, comment=_join(_was_value(a), comment), event_on=on, value=value, cur=cur))
+                    for a in assets_])
+
+
+def write_off(assets_, reason, user, on):
+    store().update([(a["id"], {"status": "written_off", "disposed_on": on, "disposed_reason": reason},
+                     _event("written_off", user, comment=reason, event_on=on)) for a in assets_])
+
+
+def delete(assets_, user, comment=""):
+    """Видалити (адміністратор; помилкові записи): актив зникає з реєстру, історія лишається."""
+    store().update([(a["id"], {"status": "deleted"}, _event("deleted", user, comment=comment)) for a in assets_])
+
+
+def hold_inventory(lines, department, code, user, held_on, note=""):
+    """Провести інвентаризацію. lines — [(актив, є в наявності, ринкова вартість або None, валюта)]. Знайдені —
+    «в експлуатації» (і поточна вартість, якщо вказали), не знайдені — «не знайдено» (далі: знайшовся на наступній
+    інвентаризації або списати). Повертає id інвентаризації."""
+    found = sum(1 for _, ok, _, _ in lines if ok)
+    valued = sum(1 for _, ok, v, _ in lines if ok and v is not None)
+    iid = store().add_inventory({"at": clock.now(), "held_on": held_on, "user_email": user["email"],
+                                 "user_name": user.get("name") or user["email"], "department": department or None,
+                                 "expense_code": code or None, "total": len(lines), "found": found,
+                                 "missing": len(lines) - found, "valued": valued, "note": note or ""})
+    changes = []
+    for a, ok, value, cur in lines:
+        fields = {"inventory_on": held_on, "status": "in_use" if ok else "missing"}
+        priced = ok and value is not None
+        if priced:
+            fields.update(current_value=value, current_currency=cur, current_on=held_on)
+        changes.append((a["id"], fields, _event("inv_found" if ok else "inv_missing", user, a.get("department"),
+                                                a.get("employee_name"), f"Інвентаризація № {iid}", held_on,
+                                                value if priced else None, cur if priced else None, iid)))
+    store().update(changes)
+    return iid
+
+
+def _join(*parts):
+    return ". ".join(p for p in parts if p)
+
+
+def _was_value(a):
+    if a.get("current_value") is not None:
+        return f"було: {money(a['current_value'])} {a.get('current_currency') or ''}".strip()
+    return f"було: первісна {money(a.get('unit_cost'))} {a.get('currency') or ''}".strip()
+
+
+def current_in(asset, cur=None):
+    """Поточна вартість одиниці у валюті порогів: після переоцінки / інвентаризації — оцінена, інакше первісна."""
+    if asset.get("current_value") is not None:
+        return convert(asset["current_value"], asset.get("current_currency") or currency(), cur)
+    return cost_in(asset, cur)

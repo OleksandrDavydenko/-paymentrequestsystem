@@ -1,8 +1,10 @@
-"""Розділ «Активи» (assets.py): заявки, активи з яких чекають підтвердження надходження, реєстр і ручне додавання.
+"""Розділ «Активи» (assets.py): заявки, активи з яких чекають підтвердження надходження, реєстр, ручне додавання,
+дії з активами (переміщення, переоцінка, списання, видалення) та інвентаризації.
 
 Хто бачить розділ — sections.py («assets»: адміністратор і фіндиректор) і відповідальні за статтями з активами
-(web/auth.py). Відповідальний бачить і веде лише свої статті; підтверджувати й додавати — відповідальний або
-адміністратор (assets.can_manage).
+(web/auth.py). Відповідальний бачить і веде лише свої статті; підтверджувати, додавати, переміщати, переоцінювати,
+списувати й проводити інвентаризацію — відповідальний або адміністратор (assets.can_manage); видаляти — лише
+адміністратор. Кожна дія — подія в історії активу.
 """
 from datetime import date
 
@@ -20,7 +22,9 @@ from web.auth import login_required, requires_section
 
 bp = Blueprint("assets", __name__)
 
-TABS = {"expected": "Чекають надходження", "register": "Реєстр"}
+TABS = {"expected": "Чекають надходження", "register": "Реєстр", "inventories": "Інвентаризації"}
+# Фільтр стану в реєстрі: діючі (в експлуатації й не знайдені) — типово; видалені бачить лише адміністратор
+STATES = {"active": "Діючі", "missing": "Не знайдено", "written_off": "Списані", "deleted": "Видалені"}
 
 
 def _codes():
@@ -46,12 +50,28 @@ def _item_name(code):
     return expense_items.get_name(code) or ""
 
 
+def _date(raw):
+    try:
+        d = date.fromisoformat(raw or "")
+    except ValueError:
+        return None
+    return d if d <= clock.today() else None
+
+
+def _visible(a):
+    """Актив у межах статей людини; видалений — лише для адміністратора."""
+    return bool(a) and assets.in_scope(a["expense_code"], _codes()) and (a["status"] != "deleted" or "admin" in g.roles)
+
+
 def _filters(rows, args):
-    """Фільтри реєстру: стаття, відділ, категорія, пошук за назвою, працівником чи номером."""
+    """Фільтри реєстру: стан, стаття, відділ, категорія, пошук за назвою, працівником чи номером."""
     code, dept, cat, q = args.get("code") or "", args.get("dep") or "", args.get("cat") or "", (args.get("q") or "").strip()
+    st = args.get("st") if args.get("st") in STATES and (args.get("st") != "deleted" or "admin" in g.roles) else "active"
     out = []
     for a in rows:
         a["category_now"] = assets.category_of(a)
+        if (st == "active" and a["status"] not in assets.ACTIVE) or (st != "active" and a["status"] != st):
+            continue
         if code and a["expense_code"] != code:
             continue
         if dept and (a.get("department") or "") != dept:
@@ -62,7 +82,15 @@ def _filters(rows, args):
                                            a.get("note") or ""]).lower():
             continue
         out.append(a)
-    return out, {"code": code, "dep": dept, "cat": cat, "q": q}
+    return out, {"code": code, "dep": dept, "cat": cat, "q": q, "st": st}
+
+
+def _common():
+    """Спільне для шаблонів розділу."""
+    return dict(user_name=g.user["name"], item_name=_item_name, dept_name=departments.get_name, amoney=assets.money,
+                inv=assets.inv_label, CATEGORIES=assets.CATEGORIES, CATEGORY_HINTS=assets.CATEGORY_HINTS,
+                STATUSES=assets.STATUSES, STATUS_COLORS=assets.STATUS_COLORS, EVENTS=assets.EVENTS, cur=assets.currency(),
+                reqno=request_numbers.label)
 
 
 @bp.route("/assets")
@@ -74,21 +102,28 @@ def index(*, context):
     tab = request.args.get("tab")
     if tab not in TABS:
         tab = "expected" if expected else "register"
-    rows, flt = _filters([a for a in assets.list_assets(codes) if a["status"] == "in_use"], request.args)
+    everything = assets.list_assets(codes)
+    rows, flt = _filters(everything, request.args)
     my_codes = sorted(c for c in assets.items() if codes is None or c in codes)
-    cur = assets.currency()
-    totals = {k: sum((assets.cost_in(a) or 0) for a in rows if a["category_now"] == k) for k in assets.CATEGORIES}
+    manage = {c for c in my_codes if assets.can_manage(c, g.user["email"], g.roles)}
+    totals = {k: {"first": sum((assets.cost_in(a) or 0) for a in rows if a["category_now"] == k),
+                  "now": sum((assets.current_in(a) or 0) for a in rows if a["category_now"] == k)}
+              for k in assets.CATEGORIES}
+    for a in rows:
+        a["cost_now"] = assets.current_in(a)
+        a["selectable"] = a["expense_code"] in manage and a["status"] in assets.ACTIVE or (
+            "admin" in g.roles and a["status"] != "deleted")
     return render_template(
-        "assets.html", user_name=g.user["name"], tab=tab, TABS=TABS, expected=expected, rows=rows, flt=flt,
-        item_codes=my_codes, item_name=_item_name, dept_name=departments.get_name,
-        dept_options=sorted({a.get("department") for a in assets.list_assets(codes) if a.get("department")},
+        "assets.html", tab=tab, TABS=TABS, STATES=STATES, expected=expected, rows=rows, flt=flt,
+        item_codes=my_codes,
+        dept_options=sorted({a.get("department") for a in everything if a.get("department")},
                             key=lambda c: departments.get_name(c).lower()),
         can_manage=lambda code: assets.can_manage(code, g.user["email"], g.roles),
-        can_add=any(assets.can_manage(c, g.user["email"], g.roles) for c in my_codes),
-        can_view_request=lambda r: wf.can_view(r, g.roles, g.user["email"]),
-        CATEGORIES=assets.CATEGORIES, CATEGORY_HINTS=assets.CATEGORY_HINTS, cur=cur, totals=totals,
-        amoney=assets.money, inv=assets.inv_label, threshold_text=assets.threshold_text(), reqno=request_numbers.label,
-        own_only=codes is not None, lines_total=assets.lines_total, REQ_STATUSES=wf.STATUSES)
+        can_add=bool(manage), can_select=any(a["selectable"] for a in rows),
+        can_view_request=lambda r: wf.can_view(r, g.roles, g.user["email"]), totals=totals,
+        threshold_text=assets.threshold_text(), own_only=codes is not None, lines_total=assets.lines_total,
+        REQ_STATUSES=wf.STATUSES, inventories=assets.inventories(codes) if tab == "inventories" else [],
+        **_common())
 
 
 def _receive_lines(form, req):
@@ -177,10 +212,7 @@ def new(*, context):
         qty, price = assets.parse_qty(f.get("qty")), assets.parse_money(f.get("price"))
         cur = f.get("currency") if f.get("currency") in assets.CURRENCIES else None
         dept = _department(f.get("department"))
-        try:
-            received_on = date.fromisoformat(f.get("received_on") or "")
-        except ValueError:
-            received_on = None
+        received_on = _date(f.get("received_on"))
         if not name:
             errors["name"] = "Вкажіть найменування"
         if not code:
@@ -188,12 +220,12 @@ def new(*, context):
         if qty is None or not 1 <= qty <= assets.MAX_QTY:
             errors["qty"] = f"Кількість — від 1 до {assets.MAX_QTY}"
         if price is None or price <= 0:
-            errors["price"] = "Ціна за одиницю має бути більшою за 0"
+            errors["price"] = "Первісна вартість одиниці має бути більшою за 0"
         if not cur:
             errors["currency"] = "Виберіть валюту"
         if not dept:
             errors["department"] = "Виберіть відділ"
-        if received_on is None or received_on > clock.today():
+        if received_on is None:
             errors["received_on"] = "Вкажіть дату надходження (не пізніше сьогодні)"
         if not errors and assets.unit_category(price, cur) == "below":
             errors["price"] = (f"Дешевше нижнього порогу ({assets.money(assets.min_amount())} {assets.currency()}) — "
@@ -208,7 +240,8 @@ def new(*, context):
     return render_template(
         "asset_new.html", user_name=g.user["name"], f=f, errors=errors, codes=codes, item_name=_item_name,
         departments=departments.get_departments(), employees=_employee_options(), CURRENCIES=assets.CURRENCIES,
-        default_currency=assets.currency(), today=clock.today(), threshold_text=assets.threshold_text())
+        default_currency=assets.currency(), today=clock.today(), threshold_text=assets.threshold_text(),
+        asset_rates=assets.rates_for_js())
 
 
 @bp.route("/assets/<int:asset_id>")
@@ -216,12 +249,155 @@ def new(*, context):
 @requires_section("assets")
 def card(asset_id, *, context):
     a = assets.get(asset_id)
-    if not a or not assets.in_scope(a["expense_code"], _codes()):
+    if not _visible(a):
         abort(404)
     req = db.get_request(a["request_id"]) if a.get("request_id") else None
     return render_template(
-        "asset_card.html", user_name=g.user["name"], a=a, req=req, events=assets.events_of(asset_id),
-        category=assets.category_of(a), CATEGORIES=assets.CATEGORIES, CATEGORY_HINTS=assets.CATEGORY_HINTS,
-        STATUSES=assets.STATUSES, EVENTS=assets.EVENTS, cur=assets.currency(), cost=assets.cost_in(a),
-        amoney=assets.money, inv=assets.inv_label, item_name=_item_name, dept_name=departments.get_name,
-        can_view_request=bool(req) and wf.can_view(req, g.roles, g.user["email"]), reqno=request_numbers.label)
+        "asset_card.html", a=a, req=req, events=assets.events_of(asset_id), category=assets.category_of(a),
+        cost=assets.cost_in(a), cost_now=assets.current_in(a), OPS=assets.OPS,
+        ops=[op for op in assets.OPS if assets.can_operate(a, op, g.user["email"], g.roles)],
+        can_view_request=bool(req) and wf.can_view(req, g.roles, g.user["email"]), **_common())
+
+
+# ---------------------------------------------------------------- дії з активами (одна одиниця або вибрані)
+
+OP_DONE = {"move": "Переміщено", "revalue": "Переоцінено", "writeoff": "Списано", "delete": "Видалено"}
+
+
+def _selected():
+    ids = []
+    for raw in request.values.getlist("ids"):
+        ids += [int(x) for x in str(raw).split(",") if x.strip().isdigit()]
+    return [a for a in (assets.get(i) for i in dict.fromkeys(ids)) if _visible(a)]
+
+
+@bp.route("/assets/op/<op>", methods=["GET", "POST"])
+@login_required
+@requires_section("assets")
+def operation(op, *, context):
+    """Перемістити / переоцінити / списати (відповідальний, адміністратор) або видалити (адміністратор) — одну
+    одиницю з її картки чи кілька вибраних у реєстрі."""
+    if op not in assets.OPS:
+        abort(404)
+    rows = _selected()
+    back = url_for("assets.card", asset_id=rows[0]["id"]) if len(rows) == 1 else url_for("assets.index", tab="register")
+    if not rows:
+        flash("Виберіть у реєстрі хоча б один актив", "error")
+        return redirect(url_for("assets.index", tab="register"))
+    bad = [a for a in rows if not assets.can_operate(a, op, g.user["email"], g.roles)]
+    if bad:
+        flash(f"«{assets.OPS[op]}» недоступно для: " + ", ".join(f"{assets.inv_label(a['id'])} ({assets.STATUSES[a['status']]})"
+                                                              for a in bad[:10])
+              + (" — це може лише адміністратор" if op == "delete" else
+                 " — дії лише з активами в експлуатації або не знайденими, за статтями, які ви ведете"), "error")
+        return redirect(back)
+    f, errors = request.form, {}
+    if request.method == "POST":
+        on = _date(f.get("on")) if op != "delete" else clock.today()
+        comment = (f.get("comment") or "").strip()[:500]
+        if on is None:
+            errors["on"] = "Вкажіть дату (не пізніше сьогодні)"
+        if op == "move":
+            dept = _department(f.get("department"))
+            emp = _employee(f.get("employee"))
+            if not dept:
+                errors["department"] = "Виберіть відділ"
+            if not errors:
+                assets.move(rows, dept, emp, g.user, on, comment)
+        elif op == "revalue":
+            value = assets.parse_money(f.get("value"))
+            cur = f.get("currency") if f.get("currency") in assets.CURRENCIES else None
+            if value is None or value < 0:
+                errors["value"] = "Вкажіть нову вартість одиниці (0 і більше)"
+            if not cur:
+                errors["value"] = "Виберіть валюту"
+            if not errors:
+                assets.revalue(rows, value, cur, g.user, on, comment)
+        elif op == "writeoff":
+            if not comment:
+                errors["comment"] = "Вкажіть причину списання (зламаний, утрачений, проданий…)"
+            if not errors:
+                assets.write_off(rows, comment, g.user, on)
+        elif op == "delete":
+            if not f.get("confirm"):
+                errors["confirm"] = "Підтвердьте видалення"
+            if not errors:
+                assets.delete(rows, g.user, comment)
+        if not errors:
+            flash(f"{OP_DONE[op]}: " + ", ".join(assets.inv_label(a["id"]) for a in rows[:20])
+                  + (f" і ще {len(rows) - 20}" if len(rows) > 20 else ""), "success")
+            return redirect(url_for("assets.index", tab="register") if op == "delete" or len(rows) > 1 else back)
+        flash("Перевірте виділені поля", "error")
+    for a in rows:
+        a["cost_now"] = assets.current_in(a)
+    return render_template(
+        "asset_op.html", op=op, OPS=assets.OPS, rows=rows, f=f, errors=errors, back=back, today=clock.today(),
+        departments=departments.get_departments(), employees=_employee_options(), CURRENCIES=assets.CURRENCIES,
+        asset_rates=assets.rates_for_js(), **_common())
+
+
+# ---------------------------------------------------------------- інвентаризація
+
+def _inventory_codes():
+    return sorted(c for c in assets.items() if assets.can_manage(c, g.user["email"], g.roles))
+
+
+@bp.route("/assets/inventory/new", methods=["GET", "POST"])
+@login_required
+@requires_section("assets")
+def inventory_new(*, context):
+    """Провести інвентаризацію: відділ (або всі) і стаття (або всі ваші) — перелік діючих активів; позначити, що є в
+    наявності, і за бажанням — ринкову вартість. Не позначені стають «не знайдено»."""
+    codes = _inventory_codes()
+    if not codes:
+        abort(403)
+    v = request.values
+    dep = v.get("dep") if _department(v.get("dep")) else ""
+    code = v.get("code") if v.get("code") in codes else ""
+    rows = [a for a in assets.list_assets(set(codes)) if a["status"] in assets.ACTIVE
+            and (not dep or a.get("department") == dep) and (not code or a["expense_code"] == code)]
+    f, errors = request.form, {}
+    if request.method == "POST":
+        held_on = _date(f.get("held_on"))
+        cur = f.get("currency") if f.get("currency") in assets.CURRENCIES else assets.currency()
+        posted = {int(x) for x in f.getlist("ids") if x.isdigit()}
+        lines = []
+        for a in rows:
+            if a["id"] not in posted:
+                continue  # з'явився після відкриття сторінки — не в цій інвентаризації
+            raw = (f.get(f"value-{a['id']}") or "").strip()
+            value = assets.parse_money(raw) if raw else None
+            if raw and (value is None or value < 0):
+                errors["value"] = f"{assets.inv_label(a['id'])}: ринкова вартість — число (0 і більше) або порожньо"
+            lines.append((a, bool(f.get(f"found-{a['id']}")), value, cur))
+        if held_on is None:
+            errors["held_on"] = "Вкажіть дату інвентаризації (не пізніше сьогодні)"
+        if not lines:
+            errors["ids"] = "Немає активів для інвентаризації — змініть відділ чи статтю"
+        if not errors:
+            iid = assets.hold_inventory(lines, dep, code, g.user, held_on, (f.get("note") or "").strip()[:500])
+            found = sum(1 for _, ok, _, _ in lines if ok)
+            flash(f"Інвентаризацію № {iid} проведено: перевірено {len(lines)}, є — {found}, не знайдено — "
+                  f"{len(lines) - found}", "success")
+            return redirect(url_for("assets.inventory_card", inventory_id=iid))
+        flash("Перевірте виділені поля", "error")
+    for a in rows:
+        a["cost_now"] = assets.current_in(a)
+    return render_template(
+        "asset_inventory_new.html", rows=rows, dep=dep, code=code, codes=codes, f=f, errors=errors,
+        departments=departments.get_departments(), CURRENCIES=assets.CURRENCIES, today=clock.today(), **_common())
+
+
+@bp.route("/assets/inventory/<int:inventory_id>")
+@login_required
+@requires_section("assets")
+def inventory_card(inventory_id, *, context):
+    inv_ = assets.inventory(inventory_id)
+    codes = _codes()
+    if not inv_ or (codes is not None and inv_.get("expense_code") and inv_["expense_code"] not in codes):
+        abort(404)
+    events = [e for e in assets.events_by_ref(inventory_id)]
+    by_id = {e["asset_id"]: assets.get(e["asset_id"]) for e in events}
+    lines = [{"e": e, "a": by_id[e["asset_id"]]} for e in events
+             if by_id.get(e["asset_id"]) and assets.in_scope(by_id[e["asset_id"]]["expense_code"], codes)]
+    return render_template("asset_inventory.html", inv_=inv_, lines=lines, **_common())

@@ -1761,8 +1761,6 @@ button.bg-tile-over:disabled { cursor: default; border-top-color: var(--ok); }
 .as-receive-table select { max-width: 260px; }
 .as-note { margin-top: 12px; }
 .as-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-.as-money { display: flex; gap: 6px; }
-.as-money input { flex: 1; min-width: 0; }
 .as-facts { display: grid; grid-template-columns: 170px 1fr; gap: 6px 16px; margin: 0 0 16px; }
 .as-facts dt { color: var(--muted); }
 .as-facts dd { margin: 0; }
@@ -1797,3 +1795,13 @@ button.bg-tile-over:disabled { cursor: default; border-top-color: var(--ok); }
 }
 .lines.assets-lines { min-width: 460px; }               /* поля вужчі за рахунки — менше прокрутки на телефоні */
 .assets-page .exp-code-chip { position: static; display: inline-block; }
+/* Активи, етап 2: дії з активами, вибір у реєстрі, інвентаризація */
+.as-ops { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.as-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.as-check { width: 34px; text-align: center; }
+.as-op-list { margin-bottom: 12px; }
+.as-op-fields { margin-top: 12px; }
+.as-confirm { align-items: center; }
+.as-inventory-table .as-price { width: 130px; text-align: right; }
+@media (max-width: 720px) { .as-check { text-align: left; } }

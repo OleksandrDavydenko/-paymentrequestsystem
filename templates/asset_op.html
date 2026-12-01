@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+
+{% block title %}{{ OPS[op] }} · активи{% endblock %}
+
+{% block content %}
+<form method="post" class="card assets-page as-op" novalidate><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% for a in rows %}<input type="hidden" name="ids" value="{{ a.id }}">{% endfor %}
+  <div class="toolbar"><h1 style="margin:0">{{ OPS[op] }}{% if rows | length > 1 %}: {{ rows | length }} од.{% endif %}</h1></div>
+  <p class="muted as-hint">
+    {% if op == 'move' %}Новий відділ і, за потреби, працівник (без працівника — актив закріплено за відділом).
+    {% elif op == 'revalue' %}Поточна (ринкова) вартість одиниці. Первісна вартість і категорія МШП / ОЗ не змінюються.
+    {% elif op == 'writeoff' %}Актив вибуває з діючих: зламаний, утрачений, проданий, переданий. У реєстрі — фільтр «Списані».
+    {% else %}Лише для помилкових записів: актив зникне з реєстру й звітів, історія лишиться (фільтр «Видалені» — для адміністратора).
+      Те, що фізично вибуло, — не видаляйте, а спишіть.{% endif %}
+    Дія потрапить в історію кожного активу.</p>
+  <div class="table-wrap">
+  <table class="stack as-op-list">
+    <thead><tr><th>№</th><th>Найменування</th><th>Відділ</th><th>Працівник</th><th class="num">Поточна, {{ cur }}</th></tr></thead>
+    <tbody>
+      {% for a in rows %}
+      <tr>
+        <td data-label="№">{{ inv(a.id) }}</td>
+        <td data-label="Найменування">{{ a.name }}</td>
+        <td data-label="Відділ">{{ dept_name(a.department) if a.department else '—' }}</td>
+        <td data-label="Працівник">{{ a.employee_name or '—' }}</td>
+        <td data-label="Поточна" class="num">{{ amoney(a.cost_now) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  <div class="form-grid as-op-fields">
+    {% if op == 'move' %}
+    <div class="field"><label for="op-dep" class="req">Відділ</label>
+      <select id="op-dep" name="department" class="{{ 'invalid' if errors.department }}">
+        <option value="">—</option>
+        {% for d in departments %}<option value="{{ d.code }}" {{ 'selected' if f.department == d.code }}>{{ d.name }}</option>{% endfor %}
+      </select>
+      {% if errors.department %}<span class="err">{{ errors.department }}</span>{% endif %}</div>
+    <div class="field"><label for="op-emp">Працівник</label>
+      <select id="op-emp" name="employee">
+        <option value="">— не закріплювати —</option>
+        {% for e in employees %}<option value="{{ e.guid }}" {{ 'selected' if f.employee == e.guid }}>{{ e.name }}{% if e.department %} · {{ dept_name(e.department) }}{% endif %}</option>{% endfor %}
+      </select></div>
+    {% elif op == 'revalue' %}
+    <div class="field"><label for="op-value" class="req">Нова вартість одиниці</label>
+      <div>
+        <div class="money-input {{ 'invalid' if errors.value }}">
+          <input type="text" inputmode="decimal" id="op-value" name="value" value="{{ f.value or '' }}" placeholder="0,00"
+                 autocomplete="off" data-equiv="op-value-equiv">
+          <select name="currency" aria-label="Валюта">{% for c in CURRENCIES %}<option value="{{ c }}" {{ 'selected' if (f.currency or cur) == c }}>{{ c }}</option>{% endfor %}</select>
+        </div>
+        <span class="field-hint" id="op-value-equiv">ринкова вартість однієї одиниці</span>
+      </div>
+      {% if errors.value %}<span class="err">{{ errors.value }}</span>{% endif %}</div>
+    {% endif %}
+    {% if op != 'delete' %}
+    <div class="field"><label for="op-on" class="req">Дата</label>
+      <input type="date" id="op-on" name="on" value="{{ f.on or today.isoformat() }}" max="{{ today.isoformat() }}" class="{{ 'invalid' if errors.on }}">
+      {% if errors.on %}<span class="err">{{ errors.on }}</span>{% endif %}</div>
+    {% endif %}
+    <div class="field full"><label for="op-comment" class="{{ 'req' if op == 'writeoff' }}">{{ 'Причина списання' if op == 'writeoff' else 'Коментар' }}</label>
+      <input type="text" id="op-comment" name="comment" maxlength="500" value="{{ f.comment or '' }}" class="{{ 'invalid' if errors.comment }}"
+             placeholder="{{ 'Зламаний, утрачений, проданий…' if op == 'writeoff' else ('Чому видаляємо' if op == 'delete' else 'Підстава: наказ, акт, накладна…') }}">
+      {% if errors.comment %}<span class="err">{{ errors.comment }}</span>{% endif %}</div>
+    {% if op == 'delete' %}
+    <label class="field full as-confirm"><span></span><span><input type="checkbox" name="confirm" value="1"> Так, видалити
+      {{ rows | length }} од. з реєстру{% if errors.confirm %} <span class="err">{{ errors.confirm }}</span>{% endif %}</span></label>
+    {% endif %}
+  </div>
+  <div class="as-actions">
+    <a href="{{ back }}" class="btn">Скасувати</a>
+    <button type="submit" class="btn {{ 'btn-danger' if op == 'delete' else 'btn-primary' }}">{{ OPS[op] }}</button>
+  </div>
+</form>
+{% if op == 'revalue' %}{% include "_asset_equiv.html" %}{% endif %}
+{% endblock %}
