@@ -43,7 +43,8 @@ PAGES = [
     ("payment", "Оплата й готівка", ("payment",)),
     ("notify", "Сповіщення", ("notify",)),
     ("onec", "Інтеграція з 1С", ("reconcile", "onec_api", "budget_sync")),
-    ("system", "Система й дизайн", ("data", "design")),
+    ("system", "Система", ("data",)),
+    ("design", "Дизайн", ("design",)),
     ("log", "Журнал змін", ("log",)),
 ]
 assert sorted(t for _, _, sections in PAGES for t in sections) == sorted(TAB_NAMES), "кожен розділ — рівно на одній вкладці"
@@ -133,6 +134,14 @@ COLOR_THEMES = {"blue": "Синя: стандартна, як було",
                 "graphite": "Графіт: темно-сіра шапка й фіолетовий акцент"}
 THEME_COLORS = {"blue": "#0f6cbd", "dark": "#161b22", "emerald": "#0f7b6c", "graphite": "#2b2f36"}
 
+# Меню розділів: рядок у шапці (як було) або вертикальна панель ліворуч, як у клієнт-банках (лише на широких екранах —
+# на телефоні й планшеті меню однакове). Вигляд панелі бере кольори поточної теми, «Темна» — власна схема.
+NAV_LAYOUTS = {"top": "У шапці: горизонтальний рядок розділів, як було",
+               "side": "Ліворуч: вертикальна панель з іконками, як у клієнт-банках; її можна згорнути до іконок"}
+NAV_STYLES = {"light": "Світла: біла панель, активний розділ — кольором теми",
+              "color": "Кольорова: того ж кольору, що й шапка, — разом як літера «Г»",
+              "dark": "Темна: графітова панель зі світлим текстом — окрема схема для будь-якої теми"}
+
 
 # Дизайн картки заявки: класична — як була; майстер і чек-лист — ті самі поля, інший порядок заповнення
 CARD_DESIGNS = {"classic": "Класична: блоки на одній сторінці й панель «Підсумок» праворуч",
@@ -142,6 +151,14 @@ CARD_DESIGNS = {"classic": "Класична: блоки на одній сто�
 
 def _card_designs():
     return CARD_DESIGNS
+
+
+def _nav_layouts():
+    return NAV_LAYOUTS
+
+
+def _nav_styles():
+    return NAV_STYLES
 
 
 def _holidays():
@@ -464,6 +481,8 @@ _LIST = [
     Setting("app_name", "Назва системи", "design", "text", DEFAULT_APP_NAME),
     Setting("card_design", "Дизайн картки заявки", "design", "choice", "classic", _card_designs),
     Setting("color_theme", "Кольорова тема", "design", "choice", "blue", _color_themes),
+    Setting("nav_layout", "Меню розділів", "design", "choice", "top", _nav_layouts),
+    Setting("nav_style", "Вертикальне меню: вигляд", "design", "choice", "light", _nav_styles),
     # Святкове оформлення: відмічені свята — самі у свої дні; «Показати зараз» — будь-яке вручну
     Setting("holidays", "Святкове оформлення за календарем", "design", "multi", [], _holidays),
     Setting("holiday_now", "Святкове оформлення: показати зараз", "design", "choice", "auto", _holiday_now),

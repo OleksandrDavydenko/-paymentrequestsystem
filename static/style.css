@@ -1805,3 +1805,93 @@ button.bg-tile-over:disabled { cursor: default; border-top-color: var(--ok); }
 .as-confirm { align-items: center; }
 .as-inventory-table .as-price { width: 130px; text-align: right; }
 @media (max-width: 720px) { .as-check { text-align: left; } }
+
+/* ---------- Меню розділів ліворуч («Налаштування → Дизайн → Меню розділів»): <html data-nav="side" data-nav-style="…">.
+   Розмітка та сама — header nav#main-nav; панеллю вона стає лише на широких екранах (від 1001 px). Вужче — звичне меню
+   в шапці, на телефоні — «☰». Іконки й кнопка згортання поза цим режимом приховані. */
+.nav-ico, .nav-collapse { display: none; }
+/* Вигляд панелі — змінними; ті самі змінні малюють мініатюри на вкладці «Дизайн» (.nt-side) */
+html[data-nav="side"] header nav, .nt-side {
+  --nav-bg: var(--card); --nav-text: var(--text); --nav-muted: var(--muted); --nav-hover: var(--hover);
+  --nav-line: var(--line); --nav-active-bg: var(--primary-100); --nav-active-text: var(--primary); --nav-accent: var(--primary);
+  --nav-count-bg: var(--primary); --nav-count-text: #fff; --nav-count-active-bg: var(--primary); --nav-count-active-text: #fff;
+}
+html[data-nav="side"][data-nav-style="color"] header nav, .nav-thumb[data-nav-style="color"] .nt-side {
+  --nav-bg: var(--header-bg); --nav-text: var(--header-text); --nav-muted: var(--header-text); --nav-hover: #ffffff17;
+  --nav-line: transparent; --nav-active-bg: #ffffff26; --nav-active-text: var(--header-text); --nav-accent: var(--header-text);
+  --nav-count-bg: var(--header-text); --nav-count-text: var(--header-bg); --nav-count-active-bg: var(--header-text);
+  --nav-count-active-text: var(--header-bg);
+}
+html[data-nav="side"][data-nav-style="dark"] header nav, .nav-thumb[data-nav-style="dark"] .nt-side {
+  --nav-bg: #1f242c; --nav-text: #d5dbe3; --nav-muted: #98a2ae; --nav-hover: #ffffff12; --nav-line: #14181e;
+  --nav-active-bg: var(--primary); --nav-active-text: #fff; --nav-accent: var(--primary);
+  --nav-count-bg: var(--primary); --nav-count-text: #fff; --nav-count-active-bg: #fff; --nav-count-active-text: var(--primary);
+}
+html[data-theme="dark"][data-nav="side"] header nav { --nav-line: var(--line); }
+
+@media (min-width: 1001px) {
+  html[data-nav="side"] { --side-w: 232px; }
+  html[data-nav="side"].nav-collapsed { --side-w: 64px; }
+  html[data-nav="side"] body { padding-left: var(--side-w); }
+  html[data-nav="side"] header { margin-left: calc(-1 * var(--side-w)); }  /* шапка — на всю ширину над панеллю */
+  html[data-nav="side"] header .brand { margin-right: auto; }              /* меню користувача лишається праворуч */
+  html[data-nav="side"] header nav {
+    position: fixed; z-index: 25; top: var(--header-h, 52px); left: 0; bottom: 0; width: var(--side-w);
+    flex: none; flex-direction: column; gap: 2px; padding: 12px 10px; overflow: hidden auto; scrollbar-width: thin;
+    background: var(--nav-bg); border-right: 1px solid var(--nav-line); color: var(--nav-text);
+  }
+  html[data-nav="side"] header nav a {
+    position: relative; display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 12px;
+    border: 0; border-radius: 8px; color: var(--nav-text); opacity: 1; font-size: 14px; white-space: nowrap;
+  }
+  html[data-nav="side"] header nav a:hover { background: var(--nav-hover); }
+  html[data-nav="side"] header nav a.active { background: var(--nav-active-bg); color: var(--nav-active-text); font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--nav-accent); }
+  html[data-nav="side"] header nav a:focus-visible { outline: 2px solid var(--nav-accent); outline-offset: -2px; }
+  html[data-nav="side"] .nav-ico { display: block; flex: none; opacity: .75; }
+  html[data-nav="side"] header nav a.active .nav-ico, html[data-nav="side"] header nav a:hover .nav-ico { opacity: 1; }
+  html[data-nav="side"] header nav .count { margin-left: auto; background: var(--nav-count-bg); color: var(--nav-count-text); }
+  html[data-nav="side"] header nav a.active .count { background: var(--nav-count-active-bg); color: var(--nav-count-active-text); }
+  html[data-nav="side"] .nav-collapse {
+    display: flex; align-items: center; gap: 12px; flex: none; margin-top: auto; min-height: 40px; padding: 0 13px;
+    border: 0; border-radius: 8px; background: none; color: var(--nav-muted); font: inherit; font-size: 13px; cursor: pointer;
+  }
+  html[data-nav="side"] .nav-collapse:hover { background: var(--nav-hover); color: var(--nav-text); }
+  html[data-nav="side"] .nav-collapse svg { flex: none; transition: transform .2s; }
+
+  /* Згорнута панель: лише іконки; лічильник — бейдж на куті, назва — підказкою при наведенні */
+  html[data-nav="side"].nav-collapsed header nav { padding: 12px 8px; overflow: visible; }
+  html[data-nav="side"].nav-collapsed header nav a { justify-content: center; gap: 0; padding: 0; font-size: 0; }
+  html[data-nav="side"].nav-collapsed header nav a .count { position: absolute; top: 2px; right: 2px; margin: 0; min-width: 16px;
+    padding: 0 4px; font-size: 10px; line-height: 16px; text-align: center; }
+  html[data-nav="side"].nav-collapsed header nav a::after {
+    content: attr(data-label); position: absolute; z-index: 1; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
+    padding: 5px 10px; border-radius: 6px; background: #1f2328; color: #fff; font-size: 13px; font-weight: 500;
+    white-space: nowrap; box-shadow: 0 4px 12px rgba(0, 0, 0, .2); opacity: 0; pointer-events: none; transition: opacity .12s;
+  }
+  html[data-nav="side"].nav-collapsed header nav a:hover::after,
+  html[data-nav="side"].nav-collapsed header nav a:focus-visible::after { opacity: 1; }
+  html[data-nav="side"].nav-collapsed .nav-collapse { justify-content: center; padding: 0; }
+  html[data-nav="side"].nav-collapsed .nav-collapse-text { display: none; }
+  html[data-nav="side"].nav-collapsed .nav-collapse svg { transform: rotate(180deg); }
+
+  html[data-nav="side"] body, html[data-nav="side"] header { transition: padding-left .2s ease, margin-left .2s ease, box-shadow .2s; }
+  html[data-nav="side"] header nav { transition: width .2s ease; }
+}
+@media (min-width: 1001px) and (prefers-reduced-motion: reduce) {
+  html[data-nav="side"] body, html[data-nav="side"] header, html[data-nav="side"] header nav,
+  html[data-nav="side"] .nav-collapse svg { transition: none; }
+}
+@media print {
+  html[data-nav="side"] body { padding-left: 0; }
+  html[data-nav="side"] header { margin-left: 0; }
+  html[data-nav="side"] header nav { display: none; }
+}
+
+/* Мініатюри «Меню розділів» і «Вертикальне меню: вигляд» на вкладці «Дизайн» */
+.nav-thumb .nt-main { flex: 1; display: flex; min-height: 0; }
+.nav-thumb .nt-main .tt-body { flex: 1; }
+.nt-side { display: flex; flex-direction: column; gap: 4px; width: 46px; padding: 7px 5px; background: var(--nav-bg);
+  border-right: 1px solid var(--nav-line); }
+.nt-side i { display: block; height: 7px; border-radius: 3px; background: var(--nav-text); opacity: .35; }
+.nt-side i.on { height: 9px; background: var(--nav-active-bg); opacity: 1; box-shadow: inset 2px 0 0 var(--nav-accent); }

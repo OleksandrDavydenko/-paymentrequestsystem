@@ -48,6 +48,7 @@ def inject_refs():
         # У режимі «Бухгалтер» організацію не вказують — колонки й фільтра «Організація» немає
         "show_org": app_settings.get("org_field_mode") != "accountant",
         **theme_context(app_settings.get("color_theme")),
+        **nav_context(app_settings.get("nav_layout"), app_settings.get("nav_style")),
         "app_name": app_name(),
         # Святкове оформлення (<html data-holiday>): ввімкнене свято у свої дні або вибране вручну
         "holiday": holidays.active(clock.today(), app_settings.get("holidays"), app_settings.get("holiday_now")),
@@ -63,6 +64,12 @@ def theme_context(theme):
     """Кольорова тема для <html data-theme> і колір рядка браузера («Налаштування → Дизайн»)."""
     theme = theme if theme in settings_schema.COLOR_THEMES else "blue"
     return {"color_theme": theme, "theme_color": settings_schema.THEME_COLORS[theme]}
+
+
+def nav_context(layout, style):
+    """Меню розділів («Налаштування → Дизайн»): у шапці чи вертикальною панеллю ліворуч, і вигляд панелі."""
+    return {"nav_layout": layout if layout in settings_schema.NAV_LAYOUTS else "top",
+            "nav_style": style if style in settings_schema.NAV_STYLES else "light"}
 
 
 def _payment_docs(rows):

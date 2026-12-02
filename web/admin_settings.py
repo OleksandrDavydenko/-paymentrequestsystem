@@ -270,6 +270,8 @@ def _context(tab):
         upcoming = holidays.next_up(today, enabled)
         ctx.update(app_name_value=app_settings.get("app_name"), color_theme=app_settings.get("color_theme"),
                    COLOR_THEMES=schema.COLOR_THEMES,
+                   nav_layout_value=app_settings.get("nav_layout"), NAV_LAYOUTS=schema.NAV_LAYOUTS,
+                   nav_style_value=app_settings.get("nav_style"), NAV_STYLES=schema.NAV_STYLES,
                    card_design=app_settings.get("card_design"), CARD_DESIGNS=schema.CARD_DESIGNS,
                    holiday_list=[{"code": code, "name": name, "greet": greet, "when": holidays.when(code, today),
                                   "on": code in enabled} for code, (name, greet) in holidays.HOLIDAYS.items()],

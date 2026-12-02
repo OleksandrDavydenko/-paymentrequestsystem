@@ -59,6 +59,46 @@
     {% endfor %}
   </div>
 
+  <div class="budget-section-title">Меню розділів</div>
+  <p class="muted" style="margin-top:0">Де стоять розділи («Мої заявки», «До оплати», «Звірка»…) — для всіх користувачів.
+    Панель ліворуч — на комп'ютері (вікно ширше за 1000 px); на телефоні й у вузькому вікні меню як було, з кнопкою «☰».
+    Згорнути панель до іконок кожен може кнопкою «‹ Згорнути» внизу панелі — браузер це запам'ятає. Вкладки всередині
+    розділів («Створені мною», «Оплачені»…) лишаються вгорі сторінки.</p>
+  <div class="design-options">
+    {% for code, label in NAV_LAYOUTS.items() %}
+    <label class="design-option">
+      <input type="radio" name="nav_layout" value="{{ code }}" {{ 'checked' if nav_layout_value == code }}>
+      <span class="theme-thumb nav-thumb nav-layout-thumb theme-scope" data-theme="{{ color_theme }}" data-nav-style="{{ nav_style_value }}" aria-hidden="true">
+        <span class="tt-header"><i></i>{% if code == 'top' %}<i></i><i></i><i></i><i></i>{% endif %}</span>
+        <span class="nt-main">{% if code == 'side' %}<span class="nt-side"><i></i><i class="on"></i><i></i><i></i><i></i></span>{% endif %}
+          <span class="tt-body"><span class="tt-card"><b></b><em></em><em class="short"></em></span></span></span>
+      </span>
+      <span class="design-name"><strong>{{ label.split(':')[0] }}</strong>{% if nav_layout_value == code %}<span class="mode-saved">діє зараз</span>{% endif %}</span>
+      <span class="muted design-desc">{{ label.split(':', 1)[1].strip() }}</span>
+      <button type="button" class="btn btn-sm nav-try" data-nav="{{ code }}">Спробувати</button>
+    </label>
+    {% endfor %}
+  </div>
+
+  <div class="budget-section-title">Вертикальне меню: вигляд</div>
+  <p class="muted" style="margin-top:0">Діє, коли меню розділів — «Ліворуч». Світла й кольорова панелі беруть кольори з
+    кольорової теми; темна — окрема схема, однакова в будь-якій темі.</p>
+  <div class="design-options">
+    {% for code, label in NAV_STYLES.items() %}
+    <label class="design-option">
+      <input type="radio" name="nav_style" value="{{ code }}" {{ 'checked' if nav_style_value == code }}>
+      <span class="theme-thumb nav-thumb theme-scope" data-theme="{{ color_theme }}" data-nav-style="{{ code }}" aria-hidden="true">
+        <span class="tt-header"><i></i></span>
+        <span class="nt-main"><span class="nt-side"><i></i><i class="on"></i><i></i><i></i><i></i></span>
+          <span class="tt-body"><span class="tt-card"><b></b><em></em><em class="short"></em></span></span></span>
+      </span>
+      <span class="design-name"><strong>{{ label.split(':')[0] }}</strong>{% if nav_style_value == code %}<span class="mode-saved">діє зараз</span>{% endif %}</span>
+      <span class="muted design-desc">{{ label.split(':', 1)[1].strip() }}</span>
+      <button type="button" class="btn btn-sm nav-style-try" data-nav-style="{{ code }}">Спробувати</button>
+    </label>
+    {% endfor %}
+  </div>
+
   <div class="budget-section-title">Святкове оформлення</div>
   <p class="muted" style="margin-top:0">Відмічені свята з'являються самі у свої дні (за київським часом) і зникають: прикраси
     в шапці й на картці заявки, у будь-якій темі й дизайні. «Спробувати» показує оформлення на цій сторінці; прикраси нічого
@@ -95,6 +135,7 @@
   <div class="form-actions" style="justify-content:flex-start">
     <button type="submit" class="btn btn-primary">Зберегти</button>
     <span class="muted" id="theme-trying" hidden>Тему показано лише на цій сторінці — натисніть «Зберегти», щоб застосувати для всіх.</span>
+    <span class="muted" id="nav-trying" hidden>Меню показано лише на цій сторінці — натисніть «Зберегти», щоб застосувати для всіх.</span>
     <span class="muted" id="holiday-trying" hidden>Оформлення показано лише на цій сторінці.
       <button type="button" class="btn-link" id="holiday-undo">Прибрати</button></span>
   </div>
@@ -107,6 +148,30 @@ document.querySelectorAll('.theme-try').forEach(b => b.addEventListener('click',
   const radio = document.querySelector(`input[name=color_theme][value="${b.dataset.theme}"]`);
   if (radio) radio.checked = true;
   document.getElementById('theme-trying').hidden = b.dataset.theme === '{{ color_theme }}';
+  document.querySelectorAll('.nav-thumb').forEach(t => { t.dataset.theme = b.dataset.theme; });  // мініатюри меню — у тій самій темі
+}));
+// «Спробувати» меню: панель ліворуч чи рядок у шапці, і вигляд панелі — на цій сторінці до збереження
+const navSaved = {layout: {{ nav_layout_value|tojson }}, style: {{ nav_style_value|tojson }}};
+function showNav(layout, style) {
+  const root = document.documentElement;
+  if (layout === 'side') { root.dataset.nav = 'side'; root.dataset.navStyle = style; }
+  else { delete root.dataset.nav; delete root.dataset.navStyle; }
+  document.getElementById('nav-trying').hidden = layout === navSaved.layout && (layout !== 'side' || style === navSaved.style);
+}
+const checkedValue = name => (document.querySelector(`input[name=${name}]:checked`) || {}).value;
+document.querySelectorAll('.nav-try').forEach(b => b.addEventListener('click', e => {
+  e.preventDefault();
+  const radio = document.querySelector(`input[name=nav_layout][value="${b.dataset.nav}"]`);
+  if (radio) radio.checked = true;
+  showNav(b.dataset.nav, checkedValue('nav_style') || navSaved.style);
+}));
+// вигляд видно лише на панелі ліворуч — показуємо її, навіть якщо меню зараз у шапці (вибір «Меню розділів» не змінюється)
+document.querySelectorAll('.nav-style-try').forEach(b => b.addEventListener('click', e => {
+  e.preventDefault();
+  const radio = document.querySelector(`input[name=nav_style][value="${b.dataset.navStyle}"]`);
+  if (radio) radio.checked = true;
+  document.querySelectorAll('.nav-layout-thumb').forEach(t => { t.dataset.navStyle = b.dataset.navStyle; });
+  showNav('side', b.dataset.navStyle);
 }));
 // Назва системи: одразу в шапці цієї сторінки (для всіх — після «Зберегти»)
 const nameInput = document.getElementById('app-name'), brandName = document.querySelector('header .brand-name');

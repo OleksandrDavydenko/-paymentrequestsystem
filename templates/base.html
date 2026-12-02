@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="uk" data-theme="{{ color_theme or 'blue' }}"{% if holiday %} data-holiday="{{ holiday }}"{% endif %}>
+<html lang="uk" data-theme="{{ color_theme or 'blue' }}"{% if holiday %} data-holiday="{{ holiday }}"{% endif %}{% if user_name and nav_layout == 'side' %} data-nav="side" data-nav-style="{{ nav_style }}"{% endif %}>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,6 +12,8 @@
   <link rel="manifest" href="{{ url_for('api.webmanifest') }}">
   <meta name="theme-color" content="{{ theme_color or '#0f6cbd' }}">
   <meta name="csrf-token" content="{{ csrf_token() }}">
+  {# Згорнуте вертикальне меню — до відмальовування сторінки, щоб панель не «блимала» широкою #}
+  <script>try { if (localStorage.getItem('paydesk-nav-collapsed') === '1') document.documentElement.classList.add('nav-collapsed'); } catch (e) {}</script>
 </head>
 <body>
   <header>
@@ -24,42 +26,62 @@
     </button>
     {% endif %}
     <a class="brand" href="/"><svg class="brand-logo" viewBox="0 0 80 80" width="28" height="28" aria-hidden="true"><rect width="80" height="80" rx="18" fill="#fff"/><path class="logo-doc" d="M24 16h22l12 12v36a4 4 0 0 1-4 4H24a4 4 0 0 1-4-4V20a4 4 0 0 1 4-4z"/><path class="logo-fold" d="M46 16v10a2 2 0 0 0 2 2h10"/><path d="M29 47l7 7 14-15" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="brand-text"><span class="brand-name">{{ app_name }}</span><span class="brand-sub">заявки на оплату</span></span></a>
+    {#- Пункт меню: іконка (видно лише у вертикальному меню ліворуч), назва, лічильник. data-label — підказка
+        біля згорнутої панелі. Назву не загортаємо в тег: «До оплати <span class="count">» — як і раніше. #}
+    {%- macro nav_link(href, active, icon, label, count=None, title=None) -%}
+      {%- set icons = {
+        "doc": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+        "check": '<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+        "team": '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/>',
+        "card": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',
+        "list": '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+        "swap": '<path d="M4 8h15l-4-4M20 16H5l4 4"/>',
+        "pie": '<path d="M20.5 13.5A8.5 8.5 0 1 1 10.5 3.5V13.5z"/><path d="M14 3a7 7 0 0 1 7 7h-7z"/>',
+        "box": '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>',
+        "gear": '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+      } -%}
+      <a href="{{ href }}" class="{{ 'active' if active }}" data-label="{{ label }}"{% if title %} title="{{ title }}"{% endif %}>
+        <svg class="nav-ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ icons[icon]|safe }}</svg>
+        {{ label }}{% if count %} <span class="count">{{ count }}</span>{% endif %}
+      </a>
+    {%- endmacro %}
     <nav id="main-nav">
       {% if 'initiator' in roles or participating_count %}
-      <a href="{{ url_for('requests.requests_list') }}" class="{{ 'active' if request.endpoint == 'requests.requests_list' }}">Мої заявки</a>
+      {{ nav_link(url_for('requests.requests_list'), request.endpoint == 'requests.requests_list', 'doc', 'Мої заявки') }}
       {% endif %}
       {% if is_approver %}
-      <a href="{{ url_for('lists.approvals') }}" class="{{ 'active' if request.endpoint == 'lists.approvals' }}">
-        На погодження{% if queue_count %} <span class="count">{{ queue_count }}</span>{% endif %}
-      </a>
+      {{ nav_link(url_for('lists.approvals'), request.endpoint == 'lists.approvals', 'check', 'На погодження', queue_count) }}
       {% endif %}
       {% if sees_departments %}
-      <a href="{{ url_for('lists.department_requests') }}" class="{{ 'active' if request.endpoint == 'lists.department_requests' }}">Заявки відділу</a>
+      {{ nav_link(url_for('lists.department_requests'), request.endpoint == 'lists.department_requests', 'team', 'Заявки відділу') }}
       {% endif %}
       {% if can_see_payments %}
-      <a href="{{ url_for('payments.to_pay') }}" class="{{ 'active' if request.endpoint == 'payments.to_pay' }}">
-        До оплати{% if payments_count %} <span class="count">{{ payments_count }}</span>{% endif %}
-      </a>
+      {{ nav_link(url_for('payments.to_pay'), request.endpoint == 'payments.to_pay', 'card', 'До оплати', payments_count) }}
       {% endif %}
       {% if 'all_requests' in nav_sections %}
-      <a href="{{ url_for('lists.admin_requests') }}" class="{{ 'active' if request.endpoint == 'lists.admin_requests' }}">Усі заявки</a>
+      {{ nav_link(url_for('lists.admin_requests'), request.endpoint == 'lists.admin_requests', 'list', 'Усі заявки') }}
       {% endif %}
       {% if 'reconcile' in nav_sections %}
-      <a href="{{ url_for('payments.reconcile') }}" class="{{ 'active' if request.endpoint == 'payments.reconcile' }}"
-         title="Платежі з 1С без заявок і розбіжності">
-        Звірка{% if reconcile_count %} <span class="count">{{ reconcile_count }}</span>{% endif %}
-      </a>
+      {{ nav_link(url_for('payments.reconcile'), request.endpoint == 'payments.reconcile', 'swap', 'Звірка', reconcile_count,
+                  'Платежі з 1С без заявок і розбіжності') }}
       {% endif %}
       {% if 'budget' in nav_sections %}
-      <a href="{{ url_for('budget.index') }}" class="{{ 'active' if request.endpoint == 'budget.index' }}"
-         title="План і факт бюджету відділів з 1С">Бюджет</a>
+      {{ nav_link(url_for('budget.index'), request.endpoint == 'budget.index', 'pie', 'Бюджет', None,
+                  'План і факт бюджету відділів з 1С') }}
       {% endif %}
       {% if 'assets' in nav_sections %}
-      <a href="{{ url_for('assets.index') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('assets.') }}"
-         title="Матеріальні активи: що чекає надходження і реєстр">Активи{% if assets_count %} <span class="count">{{ assets_count }}</span>{% endif %}</a>
+      {{ nav_link(url_for('assets.index'), request.endpoint and request.endpoint.startswith('assets.'), 'box', 'Активи',
+                  assets_count, 'Матеріальні активи: що чекає надходження і реєстр') }}
       {% endif %}
       {% if 'admin' in roles %}
-      <a href="{{ url_for('admin.admin_users') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('admin.') }}">Адміністрування</a>
+      {{ nav_link(url_for('admin.admin_users'), request.endpoint and request.endpoint.startswith('admin.'), 'gear', 'Адміністрування') }}
+      {% endif %}
+      {% if user_name %}
+      {# Вертикальне меню ліворуч: згорнути до іконок (вибір пам'ятає браузер); в інших режимах кнопки не видно #}
+      <button type="button" class="nav-collapse" id="nav-collapse" aria-label="Згорнути меню" title="Згорнути меню">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+        <span class="nav-collapse-text">Згорнути</span>
+      </button>
       {% endif %}
     </nav>
     <span class="holiday-greet" aria-hidden="true"></span>
@@ -143,6 +165,24 @@
     document.addEventListener('click', e => {
       document.querySelectorAll('details.user-menu[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; });
     });
+    // Вертикальне меню ліворуч: «‹» згортає панель до іконок і назад; вибір пам'ятає браузер
+    (function () {
+      const btn = document.getElementById('nav-collapse');
+      if (!btn) return;
+      const root = document.documentElement;
+      const sync = () => {
+        const collapsed = root.classList.contains('nav-collapsed');
+        btn.setAttribute('aria-label', collapsed ? 'Розгорнути меню' : 'Згорнути меню');
+        btn.title = collapsed ? 'Розгорнути меню' : 'Згорнути меню';
+        btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      };
+      sync();
+      btn.addEventListener('click', () => {
+        root.classList.toggle('nav-collapsed');
+        try { localStorage.setItem('paydesk-nav-collapsed', root.classList.contains('nav-collapsed') ? '1' : '0'); } catch (e) {}
+        sync();
+      });
+    })();
     // Телефон: розділи — кнопкою «☰» вертикальним списком; закривається вибором пункту, кліком поза меню, Esc
     (function () {
       const btn = document.getElementById('nav-toggle'), nav = document.getElementById('main-nav');
