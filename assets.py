@@ -37,7 +37,8 @@ STATUS_COLORS = {"in_use": "green", "missing": "amber", "written_off": "grey", "
 ACTIVE = ("in_use", "missing")  # з такими активами можна працювати: переміщати, переоцінювати, списувати
 EVENTS = {"received": "Надходження із заявки", "manual": "Додано вручну", "moved": "Переміщення",
           "revalued": "Переоцінка", "written_off": "Списання", "inv_found": "Інвентаризація: є в наявності",
-          "inv_missing": "Інвентаризація: не знайдено", "deleted": "Видалено адміністратором"}
+          "inv_missing": "Інвентаризація: не знайдено", "deleted": "Видалено адміністратором",
+          "note": "Примітку змінено"}
 MANUAL_MODES = {"responsible": "Відповідальні за статтями й адміністратор",
                 "admin": "Лише адміністратор",
                 "off": "Заборонено: активи потрапляють у реєстр лише із заявок"}
@@ -672,3 +673,20 @@ def current_in(asset, cur=None):
     if asset.get("current_value") is not None:
         return convert(asset["current_value"], asset.get("current_currency") or currency(), cur)
     return cost_in(asset, cur)
+
+
+NOTE_MAX = 2000
+
+
+def can_edit_note(asset, email, roles):
+    """Примітку в картці змінює той, хто веде статтю, або адміністратор (будь-який стан, крім видаленого)."""
+    return bool(asset) and asset["status"] != "deleted" and can_manage(asset["expense_code"], email, roles)
+
+
+def set_note(asset, text, user):
+    """Змінити примітку активу; нова примітка — у подію історії. Повертає False, якщо нічого не змінилося."""
+    text = (text or "").strip()[:NOTE_MAX]
+    if text == (asset.get("note") or ""):
+        return False
+    store().update([(asset["id"], {"note": text}, _event("note", user, comment=text or "примітку прибрано"))])
+    return True

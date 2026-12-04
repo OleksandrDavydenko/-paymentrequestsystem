@@ -29,9 +29,17 @@
       {% if req %} · заявка {% if can_view_request %}<a href="{{ url_for('requests.request_card', request_id=req.id) }}">№ {{ reqno(req.number) }}</a>{% else %}№ {{ reqno(req.number) }}{% endif %}{% else %} · додано вручну{% endif %}</dd>
     {% if a.inventory_on %}<dt>Інвентаризація</dt><dd>{{ a.inventory_on | d }}</dd>{% endif %}
     {% if a.status == 'written_off' %}<dt>Списано</dt><dd>{{ a.disposed_on | d }} · {{ a.disposed_reason }}</dd>{% endif %}
-    {% if a.note %}<dt>Примітка</dt><dd>{{ a.note }}</dd>{% endif %}
+    {% if a.note and not can_note %}<dt>Примітка</dt><dd class="as-note-text">{{ a.note }}</dd>{% endif %}
     {% if a.onec_state %}<dt>1С</dt><dd>{{ a.onec_state }}{% if a.onec_ref %} · {{ a.onec_ref }}{% endif %}</dd>{% endif %}
   </dl>
+  {% if can_note %}
+  <form method="post" action="{{ url_for('assets.note', asset_id=a.id) }}" class="as-note-form" id="as-note"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="as-note-text"><strong>Примітка</strong> <span class="muted">— серійний номер, стан, де стоїть, що з ним робили…
+      Кожна зміна потрапляє в історію.</span></label>
+    <textarea id="as-note-text" name="note" rows="3" maxlength="{{ NOTE_MAX }}">{{ a.note or '' }}</textarea>
+    <div><button type="submit" class="btn btn-sm">Зберегти примітку</button></div>
+  </form>
+  {% endif %}
   <h2>Історія змін і рухів</h2>
   <ul class="as-events">
     {% for e in events | reverse %}

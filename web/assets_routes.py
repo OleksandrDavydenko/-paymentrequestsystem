@@ -262,7 +262,23 @@ def card(asset_id, *, context):
         "asset_card.html", a=a, req=req, events=assets.events_of(asset_id), category=assets.category_of(a),
         cost=assets.cost_in(a), cost_now=assets.current_in(a), OPS=assets.OPS,
         ops=[op for op in assets.OPS if assets.can_operate(a, op, g.user["email"], g.roles)],
-        can_view_request=bool(req) and wf.can_view(req, g.roles, g.user["email"]), **_common())
+        can_view_request=bool(req) and wf.can_view(req, g.roles, g.user["email"]),
+        can_note=assets.can_edit_note(a, g.user["email"], g.roles), NOTE_MAX=assets.NOTE_MAX, **_common())
+
+
+@bp.route("/assets/<int:asset_id>/note", methods=["POST"])
+@login_required
+@requires_section("assets")
+def note(asset_id, *, context):
+    """Змінити примітку в картці активу (запис в історії)."""
+    a = assets.get(asset_id)
+    if not _visible(a):
+        abort(404)
+    if not assets.can_edit_note(a, g.user["email"], g.roles):
+        abort(403)
+    if assets.set_note(a, request.form.get("note"), g.user):
+        flash("Примітку збережено", "success")
+    return redirect(url_for("assets.card", asset_id=asset_id) + "#as-note")
 
 
 # ---------------------------------------------------------------- дії з активами (одна одиниця або вибрані)

@@ -286,6 +286,22 @@ html = page(f"/assets/{l1}")
 check("asset history: receipt, move, inventories", "Надходження із заявки" in html and "Переміщення" in html
       and "Інвентаризація: є в наявності" in html and "інвентаризація № 1" in html)
 
+# ---------- примітка в картці активу
+login("it@ftpua.com")
+check("card: note form for the responsible", 'name="note"' in page(f"/assets/{l1}"))
+c.post(f"/assets/{l1}/note", data={"note": "  S/N PF3X9 — подряпина на кришці  "})
+ev = assets.events_of(l1)[-1]
+check("note saved (trimmed) and in history", assets.get(l1)["note"] == "S/N PF3X9 — подряпина на кришці"
+      and ev["action"] == "note" and ev["comment"] == "S/N PF3X9 — подряпина на кришці"
+      and "Примітку змінено" in page(f"/assets/{l1}"))
+n = len(assets.events_of(l1))
+c.post(f"/assets/{l1}/note", data={"note": "S/N PF3X9 — подряпина на кришці"})
+check("same note again -> no new history entry", len(assets.events_of(l1)) == n)
+login("cfo@ftpua.com")
+html = page(f"/assets/{l1}")
+check("cfo: sees the note, cannot edit", "S/N PF3X9" in html and 'name="note"' not in html
+      and c.post(f"/assets/{l1}/note", data={"note": "x"}).status_code == 403)
+
 # ---------- етап 2: видалення (адміністратор)
 login("adm@ftpua.com")
 html = c.post("/assets/op/delete", data={"ids": l2, "comment": "дубль"}, follow_redirects=True).get_data(as_text=True)

@@ -1895,3 +1895,6 @@ html[data-theme="dark"][data-nav="side"] header nav { --nav-line: var(--line); }
   border-right: 1px solid var(--nav-line); }
 .nt-side i { display: block; height: 7px; border-radius: 3px; background: var(--nav-text); opacity: .35; }
 .nt-side i.on { height: 9px; background: var(--nav-active-bg); opacity: 1; box-shadow: inset 2px 0 0 var(--nav-accent); }
+.as-note-form { display: grid; gap: 6px; margin: 0 0 18px; }
+.as-note-form textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.as-note-text { white-space: pre-wrap; }
