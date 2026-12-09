@@ -162,6 +162,29 @@ def run_budget_sync():
     return jobs.run("budget_sync", budget.sync_every() - timedelta(minutes=1), budget.refresh_now)
 
 
+def run_db_warm():
+    """Прогрів з'єднань з базою (db_sql.warm_pool): у журнал — лише якщо тривав довго, тобто повільне з'єднання
+    відкрив фон, а не запит людини."""
+    t0 = time.monotonic()
+    with ops_log.activity("Прогрів з'єднань з базою"):
+        checked, reopened = db_sql.warm_pool()
+    ms = (time.monotonic() - t0) * 1000
+    if ms >= ops_log.SLOW_MS:
+        ops_log.record("job", "Прогрів з'єднань з базою", ms, "ok",
+                       f"перевірено {checked}, відкрито заново {reopened}")
+    return checked, reopened
+
+
+def _db_warm_loop():
+    time.sleep(30)
+    while True:
+        try:
+            run_db_warm()
+        except Exception:  # прогрів не критичний: наступна спроба — за WARM_EVERY, запити підключаться самі
+            logging.getLogger(__name__).exception("Не вдалося прогріти з'єднання з базою")
+        time.sleep(db_sql.WARM_EVERY)
+
+
 def _budget_loop():
     time.sleep(120)
     while True:
@@ -231,6 +254,8 @@ def _start_background():
             threading.Thread(target=_reminder_loop, name="background-jobs", daemon=True).start()
             threading.Thread(target=_payments_loop, name="payments-sync", daemon=True).start()
             threading.Thread(target=_budget_loop, name="budget-sync", daemon=True).start()
+            if db_sql.warm_enabled():
+                threading.Thread(target=_db_warm_loop, name="db-warm", daemon=True).start()
             mailer.start_worker()  # листи, що лишилися в черзі після перезапуску
 
 

@@ -292,8 +292,10 @@ def _load_copy():
 
 
 def refresh():
-    """Завантажити довідник із Power BI зараз (синхронно). Повертає True, якщо вдалося."""
-    with _lock:
+    """Завантажити довідник із Power BI зараз (синхронно). Повертає True, якщо вдалося. У фоні — по черзі з іншими
+    довідниками (pbi_cache.background_slot)."""
+    import pbi_cache  # тут, а не вгорі: pbi_cache імпортує цей модуль
+    with pbi_cache.background_slot("Довідник з Power BI: статті витрат"), _lock:
         if not _configured():
             _state.update(items=_mock_items(), loaded_at=time.time(), source="mock", updated=None, error=None)
             return True

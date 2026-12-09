@@ -104,8 +104,8 @@ def summary(result):
     return "ok", "" if result is None else str(result)[:500]
 
 
-TIMING_LABELS = {"db": "база", "db_connect": "нові з'єднання з базою", "pbi": "Power BI",
-                 "tpl": "компіляція шаблонів"}
+TIMING_LABELS = {"db": "база", "db_connect": "нові з'єднання з базою", "db_token": "з них токен Entra",
+                 "pbi": "Power BI", "tpl": "компіляція шаблонів"}
 
 
 def add_timing(kind, seconds):
@@ -126,18 +126,81 @@ def timing_summary(timings):
     return " · ".join(f"{TIMING_LABELS.get(k, k)}: {n} запит(ів), {total:.1f} с" for k, (n, total) in (timings or {}).items())
 
 
+# ---------------------------------------------------------------- що робилося поруч із повільним запитом
+# Процес один, з потоками (gunicorn gthread), і процесор на App Service B1 — один: фонова робота (оновлення довідника
+# з Power BI, звірка з 1С) чи кілька сторінок разом забирають його в запиту. Рядок повільного запиту показує, що
+# перетиналося з ним у часі: «у фоні: …» (задачі й довідники) і «паралельно: …» (інші запити).
+
+_activity_lock = threading.Lock()
+_active = {}                                                  # ключ -> [вид, назва, потік, початок, кінець]
+_finished = {"job": deque(maxlen=50), "request": deque(maxlen=50)}
+
+
+def activity_begin(name, kind="job"):
+    """Почалася робота name (kind: job — фонова, request — запит сторінки). Повертає ключ для activity_end."""
+    key = object()
+    with _activity_lock:
+        _active[id(key)] = [kind, name, threading.get_ident(), time.monotonic(), None]
+    return key
+
+
+def activity_end(key):
+    if key is None:
+        return
+    with _activity_lock:
+        entry = _active.pop(id(key), None)
+        if entry:
+            entry[4] = time.monotonic()
+            _finished[entry[0]].append(entry)
+
+
+@contextmanager
+def activity(name, kind="job"):
+    """Фонова робота — щоб повільний запит, з яким вона збіглася в часі, показав її («у фоні: …»)."""
+    key = activity_begin(name, kind)
+    try:
+        yield
+    finally:
+        activity_end(key)
+
+
+def activity_during(t0, t1, exclude=None):
+    """Що перетиналося з проміжком [t0, t1] (time.monotonic), крім exclude (ключ activity_begin) і роботи в цьому
+    потоці: «у фоні: Довідник з Power BI: Counterparties 9.8 с · паралельно: GET /admin/requests 12.1 с» або ""."""
+    me, skip = threading.get_ident(), _active_id(exclude)
+    with _activity_lock:
+        entries = [(k, e) for k, e in _active.items()] + [(None, e) for q in _finished.values() for e in q]
+    found = {"job": [], "request": []}
+    for k, (kind, name, thread, start, end) in entries:
+        if (k is not None and k == skip) or thread == me or start >= t1 or (end is not None and end <= t0):
+            continue
+        found[kind].append((start, f"{name} {((end or t1) - start):.1f} с" + ("" if end else " (ще триває)")))
+    parts = []
+    for kind, label in (("job", "у фоні"), ("request", "паралельно")):
+        if found[kind]:
+            parts.append(f"{label}: " + "; ".join(text for _, text in sorted(found[kind])[:6]))
+    return " · ".join(parts)
+
+
+def _active_id(key):
+    return id(key) if key is not None else None
+
+
 @contextmanager
 def timed(name):
     """Фонова задача: тривалість і підсумок (info["result"] = що повернула) — у журнал; помилка — статус error."""
     t0 = time.monotonic()
     info = {}
     db_sql.retry_stats(reset=True)
+    key = activity_begin(JOB_NAMES.get(name, name))  # видно в повільних запитах, з якими задача збіглася
     try:
         yield info
     except Exception as e:
+        activity_end(key)
         record("job", name, (time.monotonic() - t0) * 1000, "error",
                " · ".join(x for x in (f"{type(e).__name__}: {e}", db_sql.retry_text(db_sql.retry_stats())) if x))
         raise
+    activity_end(key)
     status, detail = summary(info.get("result"))
     # база відмовляла й підключення вдалося з повторної спроби — видно в підсумку задачі
     detail = " · ".join(x for x in (detail, db_sql.retry_text(db_sql.retry_stats())) if x)

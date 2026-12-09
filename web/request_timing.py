@@ -2,6 +2,10 @@
 входу), код відповіді, хто і куди пішов час (скільки звернень до бази й Power BI і скільки вони тривали).
 Підключається першим, тож час включає й перевірки на початку запиту.
 
+Крім часу бази й Power BI рядок показує, скільки працював процесор саме цього запиту і що перетиналося з ним
+у часі: «у фоні: …» (фонові задачі, оновлення довідників з Power BI) і «паралельно: …» (інші сторінки). Процес
+один, процесор на B1 — теж: якщо процесор запиту працював мало, а запит тривав довго, він чекав на сусідів.
+
 Профіль запиту (діагностика): адміністратор відкриває сторінку з `?_profile=1` — повний звіт cProfile пишеться у
 файл (на App Service — /home/LogFiles/paydesk-profiles, видно в Kudu), коротко — у журнал роботи («Профіль запиту»):
 які функції забрали найбільше часу. У Python 3.12 профайлер бачить і фонові потоки — видно, якщо процес гальмує
@@ -27,6 +31,11 @@ _WRAPPERS = ("flask", "werkzeug", "jinja2", "flask_session", "flask_wtf", "cProf
 
 def _start():
     g.request_t0 = time.monotonic()
+    g.request_cpu0 = time.thread_time()  # процесор саме цього потоку: мало при довгому запиті — чекав (фон, GIL, мережа)
+    # статичні файли — ні: їх по кілька на сторінку, і вони не гальмують
+    from web import performance
+    if not performance.is_light():
+        g.request_activity = ops_log.activity_begin(f"{request.method} {request.path}", "request")
     if request.args.get(PROFILE_ARG) == "1":
         try:
             import cProfile
@@ -50,8 +59,12 @@ def _finish(response):
         retries = db_sql.retry_text(db_sql.retry_stats())
         # база відмовляла й підключилися з повторної спроби — у журнал, навіть якщо запит устиг за SLOW_MS
         if (ms >= ops_log.SLOW_MS or retries) and request.path not in PLATFORM_PROBES:
-            detail = " · ".join(x for x in (user.get("email") or "", ops_log.timing_summary(g.get("timings")), retries)
-                                if x)
+            cpu0 = g.get("request_cpu0")
+            cpu = f"процесор цього запиту: {time.thread_time() - cpu0:.1f} с" if cpu0 is not None else ""
+            # що забирало процесор поруч: фонові задачі, оновлення довідників, інші сторінки
+            around = ops_log.activity_during(t0, time.monotonic(), g.get("request_activity"))
+            detail = " · ".join(x for x in (user.get("email") or "", ops_log.timing_summary(g.get("timings")), cpu,
+                                            around, retries) if x)
             ops_log.record("slow", f"{request.method} {request.path}", ms, response.status_code, detail)
     return response
 
@@ -86,8 +99,10 @@ def _save_profile(prof, ms, status):
 
 def _forget_retries(_exc=None):
     """Кінець запиту: лічильник повторних спроб підключення — з нуля для наступного запиту цього потоку (скидаємо
-    в кінці, а не на початку: сеанс входу читається з бази ще до перевірок запиту)."""
+    в кінці, а не на початку: сеанс входу читається з бази ще до перевірок запиту); запит більше не «паралельний»
+    для інших."""
     db_sql.retry_stats(reset=True)
+    ops_log.activity_end(g.pop("request_activity", None))
 
 
 def init_app(app):

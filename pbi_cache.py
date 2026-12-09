@@ -9,11 +9,40 @@ import logging
 import os
 import threading
 import time
+from contextlib import contextmanager, nullcontext
 
 import clock
 import expense_items
 
 logger = logging.getLogger(__name__)
+
+
+# Фонові оновлення довідників — по одному: кожен довідник після свого інтервалу оновлювався окремим потоком у момент,
+# коли сторінка до нього звернулася, тож одне відкриття сторінки запускало кілька оновлень разом (контрагенти — 14 тис.
+# рядків), і вони забирали єдиний процесор у сторінок. RLock — якщо розбір одного довідника оновить інший у тому самому
+# потоці.
+_serial = threading.RLock()
+
+
+def _in_request():
+    try:
+        from flask import has_request_context
+        return has_request_context()
+    except ImportError:
+        return False
+
+
+@contextmanager
+def _queued(name):
+    import ops_log
+    with _serial, ops_log.activity(name):
+        yield
+
+
+def background_slot(name):
+    """Оновлення довідника name: у фоні — по черзі з іншими й видно в повільних запитах («у фоні: …»); у запиті
+    (кнопка «Оновити зараз», перше завантаження без копії) — одразу, без черги."""
+    return nullcontext() if _in_request() else _queued(name)
 
 
 def truthy(value):
@@ -71,7 +100,7 @@ class CachedTable:
         """Завантажити з Power BI зараз (синхронно). Повертає True, якщо вдалося. Тривалість (окремо — запит до
         Power BI й розбір) — у журнал роботи сайту: великі довідники (контрагенти) навантажують процес."""
         import ops_log
-        with self._lock:
+        with background_slot(f"Довідник з Power BI: {self.table}"), self._lock:
             if not expense_items._configured():
                 self._state.update(items=self.mock(), loaded_at=time.time(), source="mock", updated=None, error=None)
                 return True

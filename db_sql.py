@@ -469,7 +469,10 @@ def _azure_connect():
     try:
         for delay in (*CONNECT_RETRY_DELAYS, None):
             try:
-                return pyodbc.connect(conn_str, attrs_before={SQL_COPT_SS_ACCESS_TOKEN: _token()})
+                t_token = time.monotonic()
+                token = _token()
+                ops_log.add_timing("db_token", time.monotonic() - t_token)  # окремо: токен Entra чи саме підключення
+                return pyodbc.connect(conn_str, attrs_before={SQL_COPT_SS_ACCESS_TOKEN: token})
             except pyodbc.Error as e:
                 if delay is None or not _transient(e):
                     raise
@@ -487,6 +490,57 @@ def _azure_connect():
 # тиші брало інше, старше за pool_recycle, з'єднання й відкривало нове (~1 с кожне) — /health витрачав 4–6 с лише на це.
 AZURE_POOL = {"pool_pre_ping": True, "pool_recycle": 1800, "pool_use_lifo": True, "fast_executemany": False}
 
+# Прогрів (web/background.py, раз на WARM_EVERY с): фоновий цикл платежів щохвилини бере лише найсвіжіше з'єднання,
+# решта старіє в запасі, і коли кілька запитів приходять разом (кілька вкладок, бот Telegram збігся з фоном), запит
+# брав застаріле й сам відкривав нове — 4–7 с. Прогрів тримає WARM_MIN_IDLE з'єднань перевіреними (Azure закриває ті,
+# що простоюють 30 хв) і перевідкриває старші за WARM_REFRESH_AGE у фоні — раніше, ніж pool_recycle зробив би це
+# в запиті людини.
+WARM_EVERY = 240
+WARM_MIN_IDLE = 3
+WARM_REFRESH_AGE = AZURE_POOL["pool_recycle"] - 2 * WARM_EVERY
+
+
+def track_age(eng):
+    """Час відкриття кожного з'єднання — у його info (очищається, коли з'єднання перевідкривається)."""
+    @sa.event.listens_for(eng, "connect")
+    def _opened(dbapi_connection, connection_record):
+        connection_record.info["created"] = time.time()
+
+
+def warm_enabled():
+    """Прогрів — лише для Azure SQL (з токеном Entra); SQLite й тестовий SQL Server його не потребують."""
+    return configured() and not os.environ.get("DATABASE_URL")
+
+
+def warm_pool(eng=None, min_idle=WARM_MIN_IDLE, refresh_age=WARM_REFRESH_AGE):
+    """Перевірити з'єднання пулу й перевідкрити старі — у фоновому потоці, а не в запиті людини. Бере водночас усі
+    вільні (не менше min_idle): кожне перевіряє pool_pre_ping, прострочені pool_recycle відкриваються тут; ті, що старші
+    за refresh_age, — перевідкриваються одразу другим колом. Повертає (скільки перевірено, скільки відкрито заново)."""
+    eng = eng or engine()
+    n = max(min_idle, eng.pool.checkedin())
+
+    def round_trip(refresh):
+        conns, stale = [], 0
+        try:
+            for _ in range(n):
+                conns.append(eng.connect())
+            if refresh:
+                now = time.time()
+                for c in conns:
+                    created = c.connection.info.get("created")
+                    if created is not None and now - created > refresh_age:
+                        c.invalidate()  # повернеться в пул без з'єднання — відкриється в наступному колі
+                        stale += 1
+        finally:
+            for c in conns:
+                c.close()
+        return stale
+
+    stale = round_trip(refresh=True)
+    if stale:
+        round_trip(refresh=False)
+    return n, stale
+
 
 def engine():
     """Двигун SQLAlchemy; при першому виклику створює таблиці, яких ще немає."""
@@ -498,6 +552,7 @@ def engine():
                     eng = sa.create_engine(os.environ["DATABASE_URL"], future=True)
                 else:
                     eng = sa.create_engine("mssql+pyodbc://", creator=_azure_connect, future=True, **AZURE_POOL)
+                    track_age(eng)
                 _count_query_time(eng)
                 import db_schema  # таблиці, нові колонки й індекси (див. db_schema.py)
                 db_schema.upgrade(eng)
