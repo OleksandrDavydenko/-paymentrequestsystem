@@ -28,7 +28,8 @@
           {% elif sync_state.error %}<span class="badge red">помилка</span> <span class="sync-error">{{ sync_state.error }}</span>
           {% elif sync_state.synced_at %}<span class="badge green">працює</span>
           {% else %}<span class="badge grey">ще не було</span>{% endif %}
-          <div class="muted sync-note">остання: {{ when(sync_state.synced_at) }} · нових / змінених {{ sync_state.loaded_last or 0 }}</div></td>
+          <div class="muted sync-note">остання: {{ when(sync_state.synced_at) }} · нових / змінених {{ sync_state.loaded_last or 0 }}
+            {%- if sync_state.took_short %} · тривала {{ sync_state.took_short }}{% endif %}</div></td>
         <td data-label=""><button type="submit" formaction="{{ url_for('admin.payments_sync_now', back='sync') }}" class="btn btn-sm">⟳ Синхронізувати зараз</button></td>
       </tr>
       {% if budget_enabled %}

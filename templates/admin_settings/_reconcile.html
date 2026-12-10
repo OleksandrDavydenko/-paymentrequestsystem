@@ -17,6 +17,7 @@
       <div><dt>Останнім разом нових / змінених</dt><dd>{{ sync_state.loaded_last or 0 }}</dd></div>
       <div><dt>Прив'язано платежів</dt><dd>{{ sync_state.linked_last or 0 }}</dd></div>
       <div><dt>Розбіжностей</dt><dd>{{ sync_state.issues or 0 }}</dd></div>
+      {% if sync_state.took_short %}<div><dt>Тривала</dt><dd>{{ sync_state.took_short }}</dd></div>{% endif %}
     </dl>
     <form method="post" action="{{ url_for('admin.payments_sync_now') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" class="btn btn-sm">⟳ Синхронізувати зараз</button>

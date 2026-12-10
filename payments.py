@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import threading
+import time
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -26,6 +27,7 @@ import departments
 import employees
 import expense_items
 import notifications
+import ops_log
 import payment_match
 import pbi_cache
 import request_numbers
@@ -137,7 +139,13 @@ def _mock(what):
 
 
 def _fetch(what):
-    return expense_items.query_dax(dax(what)) if _live() else _mock(what)
+    """Запит до Power BI (демо — до прикладів); час і процесор запиту — у розбивку часу синхронізації (sync → took)."""
+    t0, cpu0 = time.monotonic(), time.thread_time()
+    try:
+        return expense_items.query_dax(dax(what)) if _live() else _mock(what)
+    finally:
+        ops_log.add_timing("payments_fetch", time.monotonic() - t0, page=False)
+        ops_log.add_timing("payments_fetch_cpu", time.thread_time() - cpu0, page=False)
 
 
 # ---------------------------------------------------------------- рядок Power BI → рядок копії
@@ -629,9 +637,33 @@ def _fill_doc_amounts(s, start):
 
 def sync(check_keys=False):
     """Забрати з 1С нові й змінені платежі, (раз на добу) прибрати зниклі, зіставити з заявками.
-    Повертає стан синхронізації (для адмінки); помилка Power BI записується в стан, а не кидається."""
+    Повертає стан синхронізації (для адмінки); помилка Power BI записується в стан, а не кидається.
+    state["took"] — куди пішов час: запит до Power BI й обробка (журнал роботи, «Розклад синхронізацій»)."""
     if not _lock.acquire(blocking=False):
         return {**status(), "busy": True}
+    try:  # замок — і тоді, коли база відмовила ще до початку (інакше всі наступні звірки — «уже йде»)
+        with ops_log.collect() as timings:
+            return _sync(check_keys, timings)
+    finally:
+        _lock.release()
+
+
+def _took(t0, cpu0, timings, steps):
+    """Розбивка часу синхронізації: усього, запит до Power BI (скільки запитів), обробка — решта; на обробку — база
+    (запити й нові з'єднання) і процесор цього потоку; steps — {етап обробки: секунд}."""
+    total = time.monotonic() - t0
+    fetch_n, fetch = timings.get("payments_fetch", (0, 0.0))
+    db_n, db_s = timings.get("db", (0, 0.0))
+    conn_n, conn_s = timings.get("db_connect", (0, 0.0))
+    cpu = time.thread_time() - cpu0 - timings.get("payments_fetch_cpu", (0, 0.0))[1]
+    r = lambda x: round(max(x, 0.0), 2)  # noqa: E731
+    return {"s": r(total), "fetch": r(fetch), "fetch_n": fetch_n, "work": r(total - fetch), "db": r(db_s + conn_s),
+            "db_n": db_n, "connect": r(conn_s), "connect_n": conn_n, "cpu": r(cpu),
+            "steps": [[name, r(s)] for name, s in steps.items()]}
+
+
+def _sync(check_keys, timings):
+    t0, cpu0, steps = time.monotonic(), time.thread_time(), {}
     s, now, start = store(), clock.now(), since()
     state = s.get_state()
     try:
@@ -668,7 +700,9 @@ def sync(check_keys=False):
         state.update(removed_last=len(gone))
         if full:
             state.update(keys_at=now.isoformat())
+        m0 = time.monotonic()
         result = run_matching()
+        steps["зіставлення із заявками"] = time.monotonic() - m0
         state.update(synced_at=now.isoformat(), error=None, loaded_last=loaded, rows=s.count(),
                      linked_last=result["linked"], paid_last=result["paid"][-20:], unpaid_last=result["unpaid"][-10:],
                      issues=result["issues"], unlinked=result["unlinked"])
@@ -676,17 +710,18 @@ def sync(check_keys=False):
         logger.exception("Синхронізація платежів з 1С")
         state.update(error=str(e)[:400], failed_at=now.isoformat())
     finally:
-        try:
-            s.set_state(state)
-        finally:
-            _lock.release()
+        state["took"] = _took(t0, cpu0, timings, steps)
+        s.set_state(state)
     return state
 
 
 def status():
-    """Стан для адмінки: коли синхронізовано, скільки рядків, остання помилка, як часто синхронізувати."""
+    """Стан для адмінки: коли синхронізовано, скільки рядків, остання помилка, як часто синхронізувати, скільки тривала
+    остання синхронізація (запит до Power BI й обробка)."""
     try:
-        return {**store().get_state(), "table": table(), "live": _live(), "every_minutes": sync_minutes()}
+        state = store().get_state()
+        return {**state, "table": table(), "live": _live(), "every_minutes": sync_minutes(),
+                "took_short": ops_log.took_short(state.get("took"))}
     except Exception as e:
         return {"error": str(e)[:400], "table": table(), "live": _live(), "every_minutes": sync_minutes()}
 

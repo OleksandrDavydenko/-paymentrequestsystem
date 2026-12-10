@@ -86,10 +86,11 @@ def cleanup():
 def summary(result):
     """Підсумок фонової задачі для журналу: (статус, текст)."""
     if isinstance(result, dict):
-        if result.get("error"):
-            return "error", str(result["error"])[:500]
         if result.get("busy"):
             return "ok", "уже йшла в іншому потоці — пропущено"
+        took = took_text(result.get("took"))  # звірка з 1С: запит до Power BI й обробка окремо
+        if result.get("error"):
+            return "error", " · ".join(x for x in (str(result["error"])[:500], took) if x)
         parts = [f"нових / змінених рядків {result['loaded_last']}" if "loaded_last" in result else "",
                  f"прив'язано {result['linked_last']}" if result.get("linked_last") else "",
                  f"оплачено {len(result['paid_last'])}" if result.get("paid_last") else "",
@@ -98,7 +99,7 @@ def summary(result):
         text = " · ".join(p for p in parts if p)
         if not text:
             text = " · ".join(f"{k}: {v}" for k, v in result.items() if isinstance(v, (int, str)))[:500]
-        return "ok", text
+        return "ok", " · ".join(x for x in (text, took) if x)
     if isinstance(result, (list, tuple, set)):
         return "ok", f"оброблено: {len(result)}"
     return "ok", "" if result is None else str(result)[:500]
@@ -108,17 +109,73 @@ TIMING_LABELS = {"db": "база", "db_connect": "нові з'єднання з 
                  "pbi": "Power BI", "blob": "файли (Blob)", "tpl": "компіляція шаблонів"}
 
 
-def add_timing(kind, seconds):
+_collector = threading.local()
+
+
+def _bump(timings, kind, seconds):
+    n, total = timings.get(kind, (0, 0.0))
+    timings[kind] = (n + 1, total + seconds)
+
+
+@contextmanager
+def collect():
+    """Звернення до бази й Power BI в цьому потоці (add_timing) — у словник {вид: (кількість, секунд)}, і поза запитом
+    сторінки: так фонова задача бачить, куди пішов її час (payments.sync)."""
+    outer = getattr(_collector, "timings", None)
+    timings = _collector.timings = {}
+    try:
+        yield timings
+    finally:
+        _collector.timings = outer
+        for kind, (n, total) in (timings.items() if outer is not None else ()):
+            m, t = outer.get(kind, (0, 0.0))
+            outer[kind] = (m + n, t + total)
+
+
+def add_timing(kind, seconds, page=True):
     """Звернення до бази чи Power BI під час запиту сторінки — у її підсумок (g.timings): у журналі повільних запитів
-    видно, куди пішов час. Поза запитом (фонові задачі) нічого не робить."""
+    видно, куди пішов час. Поза запитом — лише в collect() цього потоку (якщо є). page=False — лише в collect()."""
+    timings = getattr(_collector, "timings", None)
+    if timings is not None:
+        _bump(timings, kind, seconds)
+    if not page:
+        return
     try:
         from flask import g, has_request_context
         if has_request_context():
-            timings = g.setdefault("timings", {})
-            n, total = timings.get(kind, (0, 0.0))
-            timings[kind] = (n + 1, total + seconds)
+            _bump(g.setdefault("timings", {}), kind, seconds)
     except Exception:
         pass
+
+
+def plural(n, one, few, many):
+    """1 запит, 2 запити, 5 запитів."""
+    if n % 10 == 1 and n % 100 != 11:
+        return f"{n} {one}"
+    return f"{n} {few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else many}"
+
+
+def took_text(t):
+    """Куди пішов час синхронізації (payments.sync → state["took"]) — для журналу роботи:
+    «запит до Power BI 2.4 с, 3 запити · обробка 2.7 с, з них зіставлення із заявками 1.9 с · на обробку: база 1.6 с,
+    41 запит; процесор 0.8 с». Обробка — усе, крім запиту: запис копії, перевірка зниклих, зіставлення, стан."""
+    if not t:
+        return ""
+    parts = [f"запит до Power BI {t['fetch']:.1f} с, {plural(t['fetch_n'], 'запит', 'запити', 'запитів')}"]
+    steps = ", ".join(f"{name} {s:.1f} с" for name, s in t.get("steps") or [])
+    parts.append(f"обробка {t['work']:.1f} с" + (f", з них {steps}" if steps else ""))
+    db = f"база {t['db']:.1f} с, {plural(t['db_n'], 'запит', 'запити', 'запитів')}" if t.get("db_n") else ""
+    if t.get("connect_n"):
+        db += f" (нові з'єднання — {t['connect']:.1f} с)"
+    parts.append("на обробку: " + "; ".join(x for x in (db, f"процесор {t['cpu']:.1f} с") if x))
+    return " · ".join(parts)
+
+
+def took_short(t):
+    """«5.1 с: запит до Power BI 2.4 с, обробка 2.7 с» — для адмінки."""
+    if not t:
+        return ""
+    return f"{t['s']:.1f} с: запит до Power BI {t['fetch']:.1f} с, обробка {t['work']:.1f} с"
 
 
 def timing_summary(timings):
