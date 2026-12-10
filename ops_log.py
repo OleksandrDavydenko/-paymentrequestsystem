@@ -105,7 +105,7 @@ def summary(result):
 
 
 TIMING_LABELS = {"db": "база", "db_connect": "нові з'єднання з базою", "db_token": "з них токен Entra",
-                 "pbi": "Power BI", "tpl": "компіляція шаблонів"}
+                 "pbi": "Power BI", "blob": "файли (Blob)", "tpl": "компіляція шаблонів"}
 
 
 def add_timing(kind, seconds):

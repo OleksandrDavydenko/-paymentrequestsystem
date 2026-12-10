@@ -488,16 +488,18 @@ def _azure_connect():
 
 # Пул з'єднань з Azure SQL. LIFO — видаємо найсвіжіше з'єднання: за черговістю (FIFO) кожне звертання до бази після
 # тиші брало інше, старше за pool_recycle, з'єднання й відкривало нове (~1 с кожне) — /health витрачав 4–6 с лише на це.
-AZURE_POOL = {"pool_pre_ping": True, "pool_recycle": 1800, "pool_use_lifo": True, "fast_executemany": False}
+# pool_recycle — 12 год, а не 30 хв: з'єднання не простоюють (прогрів нижче перевіряє їх раз на 4 хв, тож Azure не
+# закриває їх через 30 хв простою), токен Entra перевіряється лише під час входу, а мертве з'єднання (перемикання бази
+# на боці Azure) і так помічає pool_pre_ping. Перевідкриття раз на 30 хв коштувало 1–3 с на кожне з'єднання — і в
+# запиті людини, і в прогріві (тоді вільних з'єднань на мить не лишалося, і запит відкривав власне).
+AZURE_POOL = {"pool_pre_ping": True, "pool_recycle": 12 * 3600, "pool_use_lifo": True, "fast_executemany": False}
 
 # Прогрів (web/background.py, раз на WARM_EVERY с): фоновий цикл платежів щохвилини бере лише найсвіжіше з'єднання,
-# решта старіє в запасі, і коли кілька запитів приходять разом (кілька вкладок, бот Telegram збігся з фоном), запит
-# брав застаріле й сам відкривав нове — 4–7 с. Прогрів тримає WARM_MIN_IDLE з'єднань перевіреними (Azure закриває ті,
-# що простоюють 30 хв) і перевідкриває старші за WARM_REFRESH_AGE у фоні — раніше, ніж pool_recycle зробив би це
-# в запиті людини.
+# решта лежить у запасі. Прогрів бере водночас усі вільні (не менше WARM_MIN_IDLE) — кожне перевіряє pool_pre_ping —
+# і одразу повертає: з'єднання лишаються живими й готовими для кількох вкладок разом, а мертві відкриваються тут,
+# у фоні. Сама перевірка — мілісекунди, тож запити на неї не чекають.
 WARM_EVERY = 240
 WARM_MIN_IDLE = 3
-WARM_REFRESH_AGE = AZURE_POOL["pool_recycle"] - 2 * WARM_EVERY
 
 
 def track_age(eng):
@@ -512,34 +514,21 @@ def warm_enabled():
     return configured() and not os.environ.get("DATABASE_URL")
 
 
-def warm_pool(eng=None, min_idle=WARM_MIN_IDLE, refresh_age=WARM_REFRESH_AGE):
-    """Перевірити з'єднання пулу й перевідкрити старі — у фоновому потоці, а не в запиті людини. Бере водночас усі
-    вільні (не менше min_idle): кожне перевіряє pool_pre_ping, прострочені pool_recycle відкриваються тут; ті, що старші
-    за refresh_age, — перевідкриваються одразу другим колом. Повертає (скільки перевірено, скільки відкрито заново)."""
+def warm_pool(eng=None, min_idle=WARM_MIN_IDLE):
+    """Перевірити вільні з'єднання пулу (не менше min_idle) — у фоновому потоці, а не в запиті людини: кожне перевіряє
+    pool_pre_ping, мертві й прострочені pool_recycle відкриваються тут. Повертає (скільки перевірено, скільки відкрито
+    заново)."""
     eng = eng or engine()
     n = max(min_idle, eng.pool.checkedin())
-
-    def round_trip(refresh):
-        conns, stale = [], 0
-        try:
-            for _ in range(n):
-                conns.append(eng.connect())
-            if refresh:
-                now = time.time()
-                for c in conns:
-                    created = c.connection.info.get("created")
-                    if created is not None and now - created > refresh_age:
-                        c.invalidate()  # повернеться в пул без з'єднання — відкриється в наступному колі
-                        stale += 1
-        finally:
-            for c in conns:
-                c.close()
-        return stale
-
-    stale = round_trip(refresh=True)
-    if stale:
-        round_trip(refresh=False)
-    return n, stale
+    t0, conns, opened = time.time(), [], 0
+    try:
+        for _ in range(n):
+            conns.append(eng.connect())
+        opened = sum(1 for c in conns if (c.connection.info.get("created") or 0) >= t0)
+    finally:
+        for c in conns:
+            c.close()
+    return n, opened
 
 
 def engine():

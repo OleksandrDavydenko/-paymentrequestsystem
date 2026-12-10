@@ -26,21 +26,24 @@ eng = sa.create_engine("sqlite:///" + os.path.join(tmp, "warm.db").replace("\\",
 opened = []
 sa.event.listen(eng, "connect", lambda *a: opened.append(1))
 db_sql.track_age(eng)
-check("first warm-up: three ready connections", db_sql.warm_pool(eng) == (3, 0) and len(opened) == 3
+check("first warm-up: three ready connections opened", db_sql.warm_pool(eng) == (3, 3) and len(opened) == 3
       and eng.pool.checkedin() == 3)
 check("again: all checked, nothing reopened", db_sql.warm_pool(eng) == (3, 0) and len(opened) == 3)
+t0 = time.monotonic()
+check("live connections: checked in milliseconds, nothing reopened", db_sql.warm_pool(eng) == (3, 0)
+      and time.monotonic() - t0 < 0.5 and len(opened) == 3)
 conns = [eng.connect() for _ in range(3)]
-for c in conns:  # «відкрито 23 хв тому» — скоро застаріють (pool_recycle 30 хв)
-    c.connection.info["created"] -= db_sql.WARM_REFRESH_AGE + 60
+for c in conns:  # з'єднання обірвалися (перемикання бази на боці Azure)
+    c.connection.dbapi_connection.close()
 for c in conns:
     c.close()
-check("connections close to pool_recycle: reopened in the background", db_sql.warm_pool(eng) == (3, 3)
+check("dead connections: reopened by the warm-up, in the background", db_sql.warm_pool(eng) == (3, 3)
       and len(opened) == 6 and eng.pool.checkedin() == 3)
 with eng.connect() as c:
     c.exec_driver_sql("SELECT 1")
 check("a request afterwards gets a ready connection, opens nothing", len(opened) == 6)
-check("warm-up refreshes before pool_recycle, every few minutes", db_sql.WARM_REFRESH_AGE < db_sql.AZURE_POOL["pool_recycle"]
-      and db_sql.WARM_EVERY * 2 <= db_sql.AZURE_POOL["pool_recycle"] - db_sql.WARM_REFRESH_AGE)
+check("no reopening every 30 min: Azure pool recycles rarely, the warm-up pings well under Azure's 30-min idle limit",
+      db_sql.AZURE_POOL["pool_recycle"] >= 6 * 3600 and db_sql.WARM_EVERY * 4 <= 30 * 60)
 check("warm-up only for Azure SQL (not SQLite / test SQL Server)", db_sql.warm_enabled() is False)
 if db_sql.configured():
     n = len(ops_log.query(200))
@@ -122,5 +125,6 @@ now = time.monotonic()
 check("background job (jobs.run → timed) visible while it runs",
       "у фоні: Звірка з платежами 1С" in ops_log.activity_during(now, now + 1))
 finish.set(); th.join(5)
-check("token time labelled", "з них токен Entra: 1 запит(ів), 0.5 с" in ops_log.timing_summary({"db_token": (1, 0.5)}))
+check("token and Blob time labelled", "з них токен Entra: 1 запит(ів), 0.5 с" in ops_log.timing_summary({"db_token": (1, 0.5)})
+      and "файли (Blob): 2 запит(ів), 1.0 с" in ops_log.timing_summary({"blob": (2, 1.0)}))
 print("ALL OK" if ok else "SOME FAILED")

@@ -42,6 +42,19 @@ def _container():
     return _container_client
 
 
+class _blob_timing:
+    """Звернення до Blob під час запиту — у його підсумок («файли (Blob)» у журналі повільних запитів)."""
+    def __enter__(self):
+        import time
+        self.t0 = time.monotonic()
+
+    def __exit__(self, *exc):
+        import time
+        import ops_log
+        ops_log.add_timing("blob", time.monotonic() - self.t0)
+        return False
+
+
 def _name(file_id, ext):
     return f"{file_id}.{ext}"
 
@@ -55,8 +68,9 @@ def save(file_id, ext, stream):
     if configured():
         from azure.storage.blob import ContentSettings
         content_type = mimetypes.guess_type(_name(file_id, ext))[0] or "application/octet-stream"
-        _container().upload_blob(_name(file_id, ext), stream, overwrite=True,
-                                 content_settings=ContentSettings(content_type=content_type))
+        with _blob_timing():
+            _container().upload_blob(_name(file_id, ext), stream, overwrite=True,
+                                     content_settings=ContentSettings(content_type=content_type))
         return
     os.makedirs(upload_dir(), exist_ok=True)
     with open(_local_path(file_id, ext), "wb") as f:
@@ -70,7 +84,8 @@ def read(file_id, ext):
     if configured():
         from azure.core.exceptions import ResourceNotFoundError
         try:
-            return _container().download_blob(_name(file_id, ext)).readall()
+            with _blob_timing():
+                return _container().download_blob(_name(file_id, ext)).readall()
         except ResourceNotFoundError:
             pass
         if os.path.exists(local):
@@ -93,7 +108,8 @@ def delete(file_id, ext):
     if configured():
         from azure.core.exceptions import ResourceNotFoundError
         try:
-            _container().delete_blob(_name(file_id, ext))  # у сховищі ввімкнено «м'яке видалення» — 7 днів
+            with _blob_timing():
+                _container().delete_blob(_name(file_id, ext))  # у сховищі ввімкнено «м'яке видалення» — 7 днів
         except ResourceNotFoundError:
             pass
     try:
@@ -145,7 +161,8 @@ def status():
     if not configured():
         return {"files": "disk"}
     try:
-        _container().get_container_properties()
+        with _blob_timing():
+            _container().get_container_properties()
         info = {"files": "blob", "files_migrated": _migration["moved"]}
         if _migration["error"]:
             info["files_migration_error"] = _migration["error"][:300]
