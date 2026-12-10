@@ -31,7 +31,7 @@ c = m.app.test_client()
 def admin_page():
     """Сторінки адмінки разом (користувачі + вкладки налаштувань) — для перевірок вмісту."""
     return "".join(c.get(u).get_data(as_text=True) for u in ["/admin/users"] + [
-        f"/admin/settings?tab={t}" for t in ("approval", "request", "payment", "notify", "data")])
+        f"/admin/settings?tab={t}" for t in ("approval", "request", "payment", "notify", "data", "sync")])
 
 # Бухгалтер при погодженні вибирає «Вид оплати» — у старих тестах підставляємо перший доступний
 import payment_accounts as _pa, storage as _md

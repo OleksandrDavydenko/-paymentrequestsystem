@@ -120,7 +120,8 @@ def _reminder_loop():
         for name, every, fn in (("handover_reminders", jobs.HOUR - timedelta(minutes=5), run_handover_reminders),
                                 ("approver_reminders", jobs.HOUR - timedelta(minutes=5), run_approver_reminders),
                                 ("pay_orphans", jobs.HOUR - timedelta(minutes=5), run_pay_orphans),
-                                ("onec_sync", jobs.HOUR - timedelta(minutes=5), onec_sync.auto_sync),
+                                # як часто — «Розклад синхронізацій» в адмінці
+                                ("onec_sync", onec_sync.sync_every() - timedelta(minutes=5), onec_sync.auto_sync),
                                 ("maintenance", jobs.DAY - timedelta(minutes=5), run_maintenance)):
             try:
                 jobs.run(name, every, fn)

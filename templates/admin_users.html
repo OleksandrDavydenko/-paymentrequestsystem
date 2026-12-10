@@ -8,7 +8,7 @@
   // Старі посилання на розділи налаштувань (до вкладок) — на потрібну вкладку «Налаштування»
   (function () {
     const tab = {'#process-settings': 'approval', '#mail-settings': 'notify', '#telegram': 'notify',
-                 '#organizations': 'payment', '#expense-items': 'data'}[location.hash];
+                 '#organizations': 'payment', '#expense-items': 'sync'}[location.hash];
     if (tab) location.replace('{{ url_for("admin.admin_settings") }}?tab=' + tab + location.hash);
   })();
 </script>

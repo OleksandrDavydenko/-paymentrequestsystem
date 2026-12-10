@@ -34,7 +34,7 @@ c = m.app.test_client()
 def admin_page():
     """Сторінки адмінки разом (користувачі + вкладки налаштувань) — для перевірок вмісту."""
     return "".join(c.get(u).get_data(as_text=True) for u in ["/admin/users"] + [
-        f"/admin/settings?tab={t}" for t in ("approval", "request", "payment", "notify", "data")])
+        f"/admin/settings?tab={t}" for t in ("approval", "request", "payment", "notify", "data", "sync")])
 def flush():
     mailer.wait(); out = list(sent); sent.clear(); return out
 INIT, RES, NON, CASH, CFO, ADMIN = ["g-i"], ["g-r"], ["g-n"], ["g-c"], ["g-f"], ["g-a"]

@@ -412,7 +412,8 @@ def admin_expense_refresh(*, context):
             flash("Синхронізація співробітників з 1С: " + onec_sync.describe(onec_sync.auto_sync()), "success")
     else:
         flash("Не вдалося оновити довідник: " + (expense_items.status()["error"] or "невідома помилка"), "error")
-    return redirect(url_for("admin.admin_settings", tab="data") + "#expense-items")
+    from web.admin_settings import settings_url
+    return redirect(settings_url("sync"))
 
 
 @bp.route("/admin/users/search")

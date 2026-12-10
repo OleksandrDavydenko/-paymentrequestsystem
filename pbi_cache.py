@@ -45,6 +45,15 @@ def background_slot(name):
     return nullcontext() if _in_request() else _queued(name)
 
 
+def setting_minutes(key):
+    """Як часто оновлювати довідник — з адмінки («Інтеграція з 1С → Розклад синхронізацій», pbi_minutes_<key>):
+    функція для CachedTable(ttl_minutes=…)."""
+    def minutes():
+        import app_settings
+        return app_settings.get(f"pbi_minutes_{key}")
+    return minutes
+
+
 def truthy(value):
     """Позначка з Power BI (True/False, 1/0, «так»/«ні») -> bool."""
     if isinstance(value, bool):
@@ -58,8 +67,8 @@ class CachedTable:
     def __init__(self, key, table_env, default_table, parse, mock, ttl_env=None, ttl_default_minutes=None, fetch=None,
                  ttl_minutes=None):
         """key — для файлу копії; parse(rows) -> список записів; mock() -> записи без Power BI.
-        ttl_env — змінна з власним інтервалом оновлення в хвилинах (інакше PBI_CACHE_MINUTES); ttl_minutes() —
-        інтервал із налаштувань адмінки (має перевагу).
+        ttl_minutes() — інтервал із налаштувань адмінки (setting_minutes(key), має перевагу); без нього — ttl_env /
+        ttl_default_minutes / типовий інтервал довідників.
         fetch(table) -> рядки — власний запит замість усієї таблиці (напр. лише за останній місяць)."""
         self.fetch, self.ttl_minutes = fetch, ttl_minutes
         self.key, self.table_env, self.default_table, self.ttl_env = key, table_env, default_table, ttl_env
@@ -163,7 +172,7 @@ class CachedTable:
             if self.ttl_env and os.environ.get(self.ttl_env):
                 return int(os.environ[self.ttl_env]) * 60
             return self.ttl_default_minutes * 60 if self.ttl_default_minutes else expense_items._ttl()
-        except ValueError:
+        except (TypeError, ValueError):  # порожнє чи зіпсоване значення — типовий інтервал
             return expense_items._ttl()
 
     def status(self):

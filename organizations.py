@@ -47,7 +47,8 @@ def _mock():
     return [_record(o["code"], o["name"], o["edrpou"], o["country"], False, o["guid"]) for o in MOCK]
 
 
-_table = pbi_cache.CachedTable("organizations", "PBI_ORGANIZATIONS_TABLE", "Organizations", parse, _mock)
+_table = pbi_cache.CachedTable("organizations", "PBI_ORGANIZATIONS_TABLE", "Organizations", parse, _mock,
+                               ttl_minutes=pbi_cache.setting_minutes("organizations"))
 
 
 def get_all(include_deleted=False):

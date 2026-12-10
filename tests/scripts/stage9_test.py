@@ -67,7 +67,7 @@ c = m.app.test_client()
 def admin_page():
     """Сторінки адмінки разом (користувачі + вкладки налаштувань) — для перевірок вмісту."""
     return "".join(c.get(u).get_data(as_text=True) for u in ["/admin/users"] + [
-        f"/admin/settings?tab={t}" for t in ("approval", "request", "payment", "notify", "data")])
+        f"/admin/settings?tab={t}" for t in ("approval", "request", "payment", "notify", "data", "sync")])
 BASE = {"pay_date": "2026-10-10", "counterparty_id": "1", "organization_id": "1", "currency": "UAH",
         "amount": "100", "payment_form": "bank", "action": "save"}
 login("i@ftpua.com", ["g-i"])

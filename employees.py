@@ -47,7 +47,8 @@ def _parse(rows):
     return sorted(by_guid.values(), key=lambda e: e["name"].lower())
 
 
-_table = pbi_cache.CachedTable("employees", "PBI_EMPLOYEES_TABLE", "Employees", _parse, lambda: _parse(MOCK))
+_table = pbi_cache.CachedTable("employees", "PBI_EMPLOYEES_TABLE", "Employees", _parse, lambda: _parse(MOCK),
+                               ttl_minutes=pbi_cache.setting_minutes("employees"))
 
 
 def _with_department(e):

@@ -27,7 +27,7 @@ TABS = [
     ("payment", "Оплата й готівка"),
     ("reconcile", "Звірка з 1С"),
     ("onec_api", "API для 1С"),
-    ("budget_sync", "Бюджет з 1С"),
+    ("sync", "Розклад синхронізацій"),
     ("notify", "Сповіщення"),
     ("design", "Дизайн"),
     ("data", "Дані й система"),
@@ -42,7 +42,7 @@ PAGES = [
     ("assets", "Активи", ("assets",)),
     ("payment", "Оплата й готівка", ("payment",)),
     ("notify", "Сповіщення", ("notify",)),
-    ("onec", "Інтеграція з 1С", ("reconcile", "onec_api", "budget_sync")),
+    ("onec", "Інтеграція з 1С", ("sync", "reconcile", "onec_api")),
     ("system", "Система", ("data",)),
     ("design", "Дизайн", ("design",)),
     ("log", "Журнал змін", ("log",)),
@@ -319,6 +319,27 @@ def _budget_sync_minutes():
     return BUDGET_SYNC_MINUTES
 
 
+# «Розклад синхронізацій» (Інтеграція з 1С): як часто що забирати з 1С. Звірка з платежами — payments_sync_minutes,
+# бюджет — budget_sync_minutes; тут — співробітники й довідники з Power BI.
+PAYMENTS_SYNC_PRESETS = (5, 10, 15, 20, 30, 60, 120)  # варіанти у списку; саме налаштування — число 5–120
+ONEC_SYNC_MINUTES = {"60": "1 година", "120": "2 години", "240": "4 години", "480": "8 годин", "1440": "раз на добу"}
+REF_MINUTES = {"15": "15 хвилин", "30": "30 хвилин", "60": "1 година", "120": "2 години", "240": "4 години",
+               "480": "8 годин", "1440": "раз на добу"}
+# Довідники з Power BI: (ключ pbi_minutes_<ключ>, назва, типово хвилин — як було в коді)
+PBI_REFS = [("expense_items", "Статті витрат", 60), ("counterparties", "Контрагенти", 15),
+            ("payment_types", "Види оплати й доступи бухгалтерів", 60), ("organizations", "Організації", 60),
+            ("currencies", "Валюти", 60), ("rates", "Курси валют", 60), ("departments", "Відділи співробітників", 60),
+            ("employees", "Співробітники", 60)]
+
+
+def _onec_sync_minutes():
+    return ONEC_SYNC_MINUTES
+
+
+def _ref_minutes():
+    return REF_MINUTES
+
+
 def _fmt_split_pairs(value):
     """«Меблі (прямий) → Меблі; …» — пари статей розподілу для журналу змін."""
     import expense_items
@@ -378,7 +399,10 @@ _LIST = [
     # Варіанти однієї статті з «Групи статей і розподіл» (з розподілом / пряма / позапланова) — одним рядком
     Setting("budget_group_variants", "Бюджет: варіанти статті одним рядком", "budget", "bool", True),
     # «Інтеграція з 1С → Бюджет з 1С»: як часто PayDesk перечитує план і факт з Power BI (видно, коли бюджет увімкнено)
-    Setting("budget_sync_minutes", "Бюджет з 1С: оновлювати кожні", "budget_sync", "choice", "30", _budget_sync_minutes),
+    Setting("budget_sync_minutes", "Бюджет з 1С: оновлювати кожні", "sync", "choice", "30", _budget_sync_minutes),
+    Setting("onec_sync_minutes", "Співробітники з 1С: синхронізувати кожні", "sync", "choice", "60", _onec_sync_minutes),
+    *[Setting(f"pbi_minutes_{key}", f"Довідник «{title}»: оновлювати кожні", "sync", "choice", str(minutes), _ref_minutes)
+      for key, title, minutes in PBI_REFS],
     # ---- Групи статей і розподіл заявки між відділами (item_groups.py, expense_split.py)
     Setting("split_pairs", "Старі пари статей (перенесено в групи статей)", "split", "json", [], managed=True,
             fmt=_fmt_split_pairs),
@@ -440,7 +464,7 @@ _LIST = [
     Setting("org_accountants", "Бухгалтери організацій", "payment", "json", {}, managed=True),
     # ---- Звірка з платежами 1С (payments.py)
     Setting("payments_since", "Звіряти платежі з 1С від дати", "reconcile", "text", "2026-09-01"),
-    Setting("payments_sync_minutes", "Синхронізація з 1С: кожні N хвилин", "reconcile", "int", 10, min=5, max=120),
+    Setting("payments_sync_minutes", "Синхронізація з 1С: кожні N хвилин", "sync", "int", 10, min=5, max=120),
     Setting("pay_mode_acc_cash", "«Оплачено»: бухгалтер по готівці", "reconcile", "choice", "manual", _pay_modes),
     Setting("pay_mode_acc_resident", "«Оплачено»: бухгалтер резидентів", "reconcile", "choice", "manual", _pay_modes),
     Setting("pay_mode_acc_nonresident", "«Оплачено»: бухгалтер нерезидентів", "reconcile", "choice", "manual", _pay_modes),

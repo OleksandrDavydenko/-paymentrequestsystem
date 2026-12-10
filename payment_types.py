@@ -54,9 +54,10 @@ def _parse_access(rows):
 
 
 _types = pbi_cache.CachedTable("payment_types", "PBI_PAYMENT_TYPES_TABLE", "PaymentTypes", _parse_types,
-                               lambda: _parse_types(MOCK_TYPES))
+                               lambda: _parse_types(MOCK_TYPES), ttl_minutes=pbi_cache.setting_minutes("payment_types"))
 _access = pbi_cache.CachedTable("user_payment_types", "PBI_USER_PAYMENT_TYPES_TABLE", "UserPaymentTypes",
-                                _parse_access, lambda: _parse_access(MOCK_ACCESS))
+                                _parse_access, lambda: _parse_access(MOCK_ACCESS),
+                                ttl_minutes=pbi_cache.setting_minutes("payment_types"))
 
 
 INACTIVE_PREFIX = "---"  # так у 1С позначають неактивні / вільні види оплати («---ЛЕНА», «---можнавикористовувати4»)

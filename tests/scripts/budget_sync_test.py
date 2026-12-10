@@ -1,4 +1,4 @@
-"""Бюджет з 1С на вкладці «Інтеграція з 1С»: розділ видно лише з увімкненим бюджетом; інтервал оновлення
+"""Бюджет з 1С у «Розкладі синхронізацій» (Інтеграція з 1С): рядок видно лише з увімкненим бюджетом; інтервал оновлення
 (budget_sync_minutes, типово 30 хв) — у журналі змін і в кеші; «Оновити зараз»; фонова задача не звертається до
 Power BI, поки бюджет вимкнено."""
 import os, re, sys, tempfile, time
@@ -27,9 +27,9 @@ def counting_refresh():
 budget._table.refresh = counting_refresh
 
 # ---------- бюджет вимкнено (типово): розділу немає, оновлювати нічого
-html = page("/admin/settings?tab=budget_sync")
-check("budget off: no «Бюджет з 1С» block on the integration tab", "Оновлювати кожні" not in html
-      and 'id="budget-sync"' not in html and "Звірка з платежами 1С" in html)
+html = page("/admin/settings?tab=sync")
+check("budget off: no «Бюджет з 1С» row in the schedule", 'name="budget_sync_minutes"' not in html
+      and "admin/budget/refresh" not in html and "Звірка з платежами 1С" in html)
 html = c.post("/admin/budget/refresh", follow_redirects=True).get_data(as_text=True)
 check("budget off: refresh refused", "Бюджет вимкнено" in flashes(html) and not calls)
 check("budget off: background job does not touch Power BI", background.run_budget_sync() is None and not calls
@@ -37,18 +37,18 @@ check("budget off: background job does not touch Power BI", background.run_budge
 
 # ---------- увімкнено: інтервал (типово 30 хв) і кнопка
 app_settings.set("budget_enabled", True, "t")
-html = page("/admin/settings?tab=budget_sync")
-check("budget on: block with the interval and the button", 'id="budget-sync"' in html and "Оновити зараз" in html
-      and '<option value="30" selected>30 хвилин</option>' in html)
+html = page("/admin/settings?tab=sync")
+check("budget on: row with the interval and the button", 'name="budget_sync_minutes"' in html
+      and "admin/budget/refresh" in html and '<option value="30" selected>30 хвилин</option>' in html)
 check("default interval 30 min", budget.sync_minutes() == 30 and budget._table._ttl() == 1800)
-check("budget settings link to the integration tab", "tab=budget_sync" in page("/admin/settings?tab=budget"))
+check("budget settings link to the schedule", "tab=sync" in page("/admin/settings?tab=budget"))
 
-html = c.post("/admin/settings", data={"tab": "budget_sync", "budget_sync_minutes": "60"}, follow_redirects=True).get_data(as_text=True)
+html = c.post("/admin/settings", data={"tab": "sync", "budget_sync_minutes": "60"}, follow_redirects=True).get_data(as_text=True)
 check("interval saved: 1 hour, cache follows", app_settings.get("budget_sync_minutes") == "60" and budget._table._ttl() == 3600
       and "1 година" in flashes(html))
 check("interval change is in the journal", any(r["key"] == "budget_sync_minutes" and r["new_label"] == "1 година"
                                                for r in settings_log.query(20)))
-c.post("/admin/settings", data={"tab": "budget_sync", "budget_sync_minutes": "7"})
+c.post("/admin/settings", data={"tab": "sync", "budget_sync_minutes": "7"})
 check("unknown interval rejected", app_settings.get("budget_sync_minutes") == "60")
 
 # ---------- «Оновити зараз»

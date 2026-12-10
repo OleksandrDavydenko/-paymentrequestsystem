@@ -52,7 +52,7 @@ def _mock():
 
 
 _table = pbi_cache.CachedTable("rates", "PBI_RATES_TABLE", "ExchangeRates", parse, _mock,
-                               ttl_default_minutes=60, fetch=_fetch)
+                               ttl_minutes=pbi_cache.setting_minutes("rates"), fetch=_fetch)
 
 
 def latest():

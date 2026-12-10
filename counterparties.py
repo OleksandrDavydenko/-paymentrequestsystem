@@ -102,7 +102,7 @@ def parse(rows):
 
 
 _table = pbi_cache.CachedTable("counterparties", "PBI_COUNTERPARTIES_TABLE", "Counterparties", parse,
-                               lambda: parse(MOCK_ONEC), ttl_env="PBI_COUNTERPARTIES_MINUTES", ttl_default_minutes=15)
+                               lambda: parse(MOCK_ONEC), ttl_minutes=pbi_cache.setting_minutes("counterparties"))
 _index = {"items": None, "by_id": {}}
 _extra = {}  # знайдені живою перевіркою, поки кеш не оновився
 

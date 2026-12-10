@@ -261,9 +261,11 @@ def _configured():
 
 
 def _ttl():
+    """Як часто оновлювати довідник статей — з адмінки («Розклад синхронізацій»); типово — година."""
+    import app_settings  # тут: app_settings імпортують і модулі, які імпортують цей
     try:
-        return int(os.environ.get("PBI_CACHE_MINUTES", "60")) * 60
-    except ValueError:
+        return int(app_settings.get("pbi_minutes_expense_items") or 60) * 60
+    except (TypeError, ValueError):
         return 3600
 
 
@@ -408,6 +410,7 @@ def status():
     items = get_items()
     return {
         "source": _state["source"],
+        "table": os.environ.get("PBI_TABLE", "Expense_Item"),
         "updated": _state["updated"],
         "count": len(items),
         "direct": sum(1 for i in items if i["kind"] == "direct"),

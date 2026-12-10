@@ -52,45 +52,7 @@
   <button type="submit" class="btn btn-primary btn-sm">Зберегти</button>
 </form>
 
-{% set es = expense_status %}
-<div class="card expense-status" id="expense-items">
-  <div class="toolbar">
-    <h2 style="margin:0">Довідники з 1С</h2>
-    <span class="sec-summary muted">{{ es.count }} статей{% if es.updated %} · оновлено {{ es.updated.replace('T', ' ')[:16] }}{% endif %}</span>
-    <span class="spacer"></span>
-    <form method="post" action="{{ url_for('admin.admin_expense_refresh') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="btn btn-sm">⟳ Оновити зараз</button>
-    </form>
-  </div>
-  <dl class="status-grid">
-    <dt>Джерело</dt>
-    <dd>{{ {'powerbi': 'Power BI', 'copy': 'Збережена копія (Power BI зараз недоступний)',
-             'mock': 'Мокові дані — Power BI не налаштований', 'empty': 'Немає даних'}[es.source] | default(es.source) }}</dd>
-    <dt>Статей (лише елементи)</dt><dd>{{ es.count }} <span class="muted">· прямих {{ es.direct }} · з розподілом {{ es.allocated }} · відділів {{ es.departments }}</span></dd>
-    <dt>Оновлено</dt><dd>{{ es.updated.replace('T', ' ') if es.updated else '—' }}</dd>
-  </dl>
-  {% set SRC = {'powerbi': 'Power BI', 'copy': 'Збережена копія (Power BI зараз недоступний)', 'mock': 'Мокові дані', 'empty': 'Немає даних'} %}
-  <div class="budget-section-title">Інші довідники з 1С</div>
-  <dl class="status-grid">
-    {% for title, st, note in [('Контрагенти', counterparties_status, 'пошук на сервері; нових, ще не заведених у 1С: ' ~ counterparties_status.pending),
-                               ('Види оплати', payment_types_status, 'з доступами бухгалтерів (UserPaymentTypes): користувачів 1С — ' ~ payment_types_status.users),
-                               ('Організації', organizations_status, 'резидент — країна Україна; порожня чи інша країна — нерезидент'),
-                               ('Валюти', currencies_status, 'буквений код (Name) — у заявках; UAH, USD, EUR — першими'),
-                               ('Курси валют', rates_status, 'останній відомий курс кожної валюти (за 31 день) — для порогу фіндиректора в USD'),
-                               ('Відділи співробітників', departments_status, 'оргструктура; відділи статей — за DepartmentGUID; профітцентри (Profitcenter): ' ~ (profit_center_names | join(', ') or 'немає')),
-                               ('Співробітники', employees_status, 'пошта, основний відділ, керівник відділу; додати в систему — «Користувачі й ролі → Співробітники з 1С»')] %}
-    <dt>{{ title }}</dt>
-    <dd>{{ SRC.get(st.source, st.source) }} · {{ st.active }}{% if st.count != st.active %} <span class="muted">(+{{ st.count - st.active }} помічених на видалення)</span>{% endif %}
-      {% if st.updated %}<span class="muted">· оновлено {{ st.updated.replace('T', ' ')[:16] }}</span>{% endif %}
-      <span class="muted">· таблиця «{{ st.table }}» · {{ note }}</span>
-      {% if st.error %}<div class="flash error" style="margin:4px 0 0">Остання помилка: {{ st.error }}</div>{% endif %}</dd>
-    {% endfor %}
-  </dl>
-  {% if es.error %}<div class="flash error">Остання помилка: {{ es.error }}</div>{% endif %}
-  {% if not es.configured %}
-  <p class="muted">Щоб брати статті з Power BI, задайте в App Service змінні <code>PBI_GROUP_ID</code> і <code>PBI_DATASET_ID</code>.</p>
-  {% endif %}
-</div>
+{# Довідники з 1С (стан, частота, «Оновити зараз») — «Інтеграція з 1С → Розклад синхронізацій» (_sync.html) #}
 
 <div class="card" id="import">
   <div class="toolbar"><h2 style="margin:0">Резервна копія налаштувань</h2></div>

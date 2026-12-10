@@ -242,11 +242,20 @@ def _context(tab):
         ctx.update(api_enabled=bool(app_settings.get("onec_api_enabled")), api_ips=app_settings.get("onec_api_ips") or "",
                    api_key_info=app_settings.get("onec_api_key_info") if app_settings.get("onec_api_key_hash") else None,
                    api_last=onec_api.last_access(), api_base=request.host_url.rstrip("/"))
-    elif tab == "budget_sync":
+    elif tab == "sync":
         import budget
-        on = budget.enabled()  # вимкнено — блоку немає й до Power BI не звертаємося
-        ctx.update(budget_enabled=on, budget_state=budget.status() if on else None,
-                   budget_sync_minutes=str(budget.sync_minutes()), BUDGET_SYNC_MINUTES=schema.BUDGET_SYNC_MINUTES)
+        import onec_sync
+        import payments
+        on = budget.enabled()  # бюджет вимкнено — рядка немає й до Power BI по бюджет не звертаємося
+        every = payments.sync_minutes()
+        ctx.update(sync_state=payments.status(),
+                   payments_presets=sorted({*schema.PAYMENTS_SYNC_PRESETS, every}), payments_minutes=every,
+                   budget_enabled=on, budget_state=budget.status() if on else None,
+                   budget_sync_minutes=str(budget.sync_minutes()), BUDGET_SYNC_MINUTES=schema.BUDGET_SYNC_MINUTES,
+                   onec_auto=bool(app_settings.get("onec_auto_sync")), onec_last=app_settings.get("onec_auto_last"),
+                   onec_minutes=str(onec_sync.sync_minutes()), ONEC_SYNC_MINUTES=schema.ONEC_SYNC_MINUTES,
+                   REF_MINUTES=schema.REF_MINUTES)
+        ctx["ref_rows"], ctx["expense_status"] = _ref_rows()
     elif tab == "reconcile":
         import payments
         ctx.update(payments_since=app_settings.get("payments_since"), PAY_MODES=schema.SETTINGS["pay_mode_acc_cash"].choices(),
@@ -285,13 +294,7 @@ def _context(tab):
                    google_domains=google_login.allowed_domains(), app_role_users=len(user_roles.all_users()),
                    external_users=sum(1 for u in user_roles.all_users() if google_login.is_external(u["email"])),
                    admin_emails=sorted(ADMIN_EMAILS))
-        ctx.update(db_on=db_sql.configured(), data_mode=app_settings.get("data_mode"),
-                   expense_status=expense_items.status(), rates_status=rates.status(),
-                   departments_status=departments.status(), organizations_status=organizations.status(),
-                   currencies_status=currencies.status(), counterparties_status=counterparties.status(),
-                   employees_status=employees.status(),
-                   profit_center_names=[departments.get_name(c) for c in departments.profit_centers()],
-                   payment_types_status=payment_types.status(), import_preview=_import_preview())
+        ctx.update(db_on=db_sql.configured(), data_mode=app_settings.get("data_mode"), import_preview=_import_preview())
     elif tab == "log":
         key = request.args.get("key") or None
         ctx.update(log=settings_log.query(300, key), log_key=key,
@@ -355,6 +358,31 @@ def _budget_viewers():
         r["extra_names"] = [departments.get_name(c) for c in r["extra"]]
         r["role_names"] = [wf.ROLES[x] for x in ("admin", "cfo") if x in r["roles"]]
     return rows
+
+
+def _ref_rows():
+    """Довідники з Power BI для «Розкладу синхронізацій»: ключ, назва, частота, стан, примітка."""
+    es = expense_items.status()
+    pt = payment_types.status()
+    statuses = {
+        "expense_items": (es, f"статей: прямих {es['direct']}, з розподілом {es['allocated']} · відділів {es['departments']}"),
+        "counterparties": (counterparties.status(), None),
+        "payment_types": (pt, f"з доступами бухгалтерів (UserPaymentTypes): користувачів 1С — {pt.get('users', 0)}"),
+        "organizations": (organizations.status(), "резидент — країна Україна; порожня чи інша країна — нерезидент"),
+        "currencies": (currencies.status(), "буквений код — у заявках; UAH, USD, EUR — першими"),
+        "rates": (rates.status(), "останній відомий курс кожної валюти (за 31 день) — для порогу фіндиректора в USD"),
+        "departments": (departments.status(), "профітцентри: " + (", ".join(
+            departments.get_name(c) for c in departments.profit_centers()) or "немає")),
+        "employees": (employees.status(), "додати в систему — «Користувачі й ролі → Співробітники з 1С»"),
+    }
+    cs = statuses["counterparties"][0]
+    statuses["counterparties"] = (cs, f"пошук на сервері; нових, ще не заведених у 1С: {cs.get('pending', 0)}")
+    rows = []
+    for key, title, _ in schema.PBI_REFS:
+        st, note = statuses[key]
+        rows.append({"key": key, "title": title, "minutes": str(app_settings.get(f"pbi_minutes_{key}")), "st": st,
+                     "note": note, "count": st.get("active", st.get("count", 0))})
+    return rows, es
 
 
 def _page_context(tab):
@@ -658,7 +686,7 @@ def admin_budget_refresh(*, context):
         flash(f"Бюджет оновлено з Power BI: рядків плану й факту {res['count']}", "success")
     else:
         flash("Не вдалося оновити бюджет з Power BI: " + res["error"], "error")
-    return redirect(settings_url("budget_sync"))
+    return redirect(settings_url("sync"))
 
 
 @bp.route("/admin/payments/sync", methods=["POST"])
@@ -680,7 +708,8 @@ def payments_sync_now(*, context):
               f"{state.get('loaded_last', 0)}, прив'язано платежів {state.get('linked_last', 0)}"
               + (f", позначено оплаченими: {', '.join('№ ' + request_numbers.label(n) for n in paid)}" if paid else ""),
               "success")
-    return redirect(settings_url("reconcile"))
+    # з «Розкладу синхронізацій» — туди ж
+    return redirect(settings_url("sync" if request.args.get("back") == "sync" else "reconcile"))
 
 
 @bp.route("/admin/settings/export")

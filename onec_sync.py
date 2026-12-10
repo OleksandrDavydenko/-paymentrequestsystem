@@ -18,6 +18,8 @@
 Запобіжники: без свіжого довідника співробітників (помилка, порожньо) нічого не робиться; якщо за раз треба
 закрити доступ багатьом (MASS_CLOSE), доступ не закривається — адміністраторам іде лист.
 """
+from datetime import timedelta
+
 import alerts
 import app_settings
 import clock
@@ -201,6 +203,19 @@ def _close_access(ids, who):
 
 def _company(email):
     return not google_login.is_external(email) and bool(google_login.allowed_domains())
+
+
+def sync_minutes():
+    """Як часто синхронізувати співробітників — з адмінки («Інтеграція з 1С → Розклад синхронізацій»); типово —
+    щогодини (частіше не буває: фонові задачі перевіряються раз на годину)."""
+    try:
+        return max(60, int(app_settings.get("onec_sync_minutes") or 60))
+    except (TypeError, ValueError):
+        return 60
+
+
+def sync_every():
+    return timedelta(minutes=sync_minutes())
 
 
 def auto_sync(who=AUTO_WHO):

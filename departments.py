@@ -47,7 +47,8 @@ def _mock():
                    "Profitcenter": c in MOCK_PROFIT_CENTERS} for c, n in MOCK_DEPARTMENTS.items()])
 
 
-_table = pbi_cache.CachedTable("departments", "PBI_DEPARTMENTS_TABLE", "Departments", parse, _mock)
+_table = pbi_cache.CachedTable("departments", "PBI_DEPARTMENTS_TABLE", "Departments", parse, _mock,
+                               ttl_minutes=pbi_cache.setting_minutes("departments"))
 
 
 def get_departments():

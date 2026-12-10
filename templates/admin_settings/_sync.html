@@ -1,0 +1,88 @@
+{# Розклад синхронізацій з 1С: як часто що забирати й стан кожної синхронізації. Частоти — налаштування розділу «sync»
+   (settings_schema.PBI_REFS, payments_sync_minutes, budget_sync_minutes, onec_sync_minutes); кнопки дій — з formaction
+   (та сама форма з токеном, але на маршрут дії: вкладені форми в HTML не можна). #}
+{% set SRC = {'powerbi': 'Power BI', 'copy': 'Збережена копія (Power BI зараз недоступний)', 'mock': 'Мокові дані',
+              'empty': 'Немає даних'} %}
+{% macro when(value) %}{{ value[:16].replace('T', ' ') if value else '—' }}{% endmacro %}
+<form method="post" action="{{ url_for('admin.admin_settings') }}" class="card process-settings" id="sync-schedule"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="tab" value="sync">
+  <div class="toolbar"><h2 style="margin:0">Розклад синхронізацій</h2>
+    <span class="spacer"></span>
+    <button type="submit" formaction="{{ url_for('admin.admin_expense_refresh') }}" class="btn btn-sm">⟳ Оновити довідники зараз</button>
+  </div>
+  <p class="muted" style="margin-top:0">Як часто {{ app_name }} забирає дані з 1С (через Power BI). Нові дані з'являються,
+    коли вони вже є в Power BI — як часто оновлюється сама модель, задає її розклад у Power BI. Довідники оновлюються у
+    фоні, коли ними користуються (відкривають заявку, звірку…) і з останнього оновлення минув вибраний час, — по одному;
+    поки йде оновлення, показується попередня копія. Кожна зміна частоти — у журналі змін.</p>
+  <table class="stack sync-table">
+    <thead><tr><th>Синхронізація</th><th>Кожні</th><th>Стан</th><th></th></tr></thead>
+    <tbody>
+      <tr>
+        <td data-label="Синхронізація"><strong>Звірка з платежами 1С</strong>
+          <div class="muted sync-note">платежі з 1С → заявки, «Оплачено», розбіжності · таблиця «{{ sync_state.table }}»</div></td>
+        <td data-label="Кожні"><select name="payments_sync_minutes" class="inline-select" aria-label="Звірка з платежами: кожні">
+          {% for m in payments_presets %}<option value="{{ m }}" {{ 'selected' if m == payments_minutes }}>{{ m }} хв</option>{% endfor %}
+        </select></td>
+        <td data-label="Стан">
+          {% if not sync_state.live %}<span class="badge amber">демо-платежі</span>
+          {% elif sync_state.error %}<span class="badge red">помилка</span> <span class="sync-error">{{ sync_state.error }}</span>
+          {% elif sync_state.synced_at %}<span class="badge green">працює</span>
+          {% else %}<span class="badge grey">ще не було</span>{% endif %}
+          <div class="muted sync-note">остання: {{ when(sync_state.synced_at) }} · нових / змінених {{ sync_state.loaded_last or 0 }}</div></td>
+        <td data-label=""><button type="submit" formaction="{{ url_for('admin.payments_sync_now', back='sync') }}" class="btn btn-sm">⟳ Синхронізувати зараз</button></td>
+      </tr>
+      {% if budget_enabled %}
+      <tr>
+        <td data-label="Синхронізація"><strong>Бюджет з 1С</strong>
+          <div class="muted sync-note">план і факт бюджету відділів · таблиця «{{ budget_state.table }}»</div></td>
+        <td data-label="Кожні"><select name="budget_sync_minutes" class="inline-select" aria-label="Бюджет: кожні">
+          {% for value, label in BUDGET_SYNC_MINUTES.items() %}<option value="{{ value }}" {{ 'selected' if budget_sync_minutes == value }}>{{ label }}</option>{% endfor %}
+        </select></td>
+        <td data-label="Стан">
+          {% if budget_state.source == 'mock' %}<span class="badge amber">демо-дані</span>
+          {% elif budget_state.error %}<span class="badge red">помилка</span> <span class="sync-error">{{ budget_state.error }}</span>
+          {% elif budget_state.updated %}<span class="badge green">працює</span>
+          {% else %}<span class="badge grey">ще не оновлено</span>{% endif %}
+          <div class="muted sync-note">оновлено: {{ when(budget_state.updated) }} · рядків {{ budget_state.count }}</div></td>
+        <td data-label=""><button type="submit" formaction="{{ url_for('admin.admin_budget_refresh') }}" class="btn btn-sm">⟳ Оновити зараз</button></td>
+      </tr>
+      {% endif %}
+      <tr>
+        <td data-label="Синхронізація"><strong>Співробітники з 1С</strong>
+          <div class="muted sync-note">нових — додати в систему, звільненим — закрити доступ</div></td>
+        <td data-label="Кожні"><select name="onec_sync_minutes" class="inline-select" aria-label="Співробітники з 1С: кожні">
+          {% for value, label in ONEC_SYNC_MINUTES.items() %}<option value="{{ value }}" {{ 'selected' if onec_minutes == value }}>{{ label }}</option>{% endfor %}
+        </select></td>
+        <td data-label="Стан">
+          {% if not onec_auto %}<span class="badge grey">вимкнено</span>
+            <div class="muted sync-note">увімкнути — <a href="{{ url_for('admin.admin_onec_employees') }}">«Користувачі й ролі → Співробітники з 1С»</a></div>
+          {% elif onec_last %}
+            {% if onec_last.skipped %}<span class="badge amber">пропущено</span> <span class="sync-error">{{ onec_last.skipped }}</span>
+            {% else %}<span class="badge green">працює</span>{% endif %}
+            <div class="muted sync-note">остання: {{ when(onec_last.at) }} · додано {{ onec_last.added }}, закрито доступ {{ onec_last.closed }}</div>
+          {% else %}<span class="badge grey">ще не було</span>{% endif %}</td>
+        <td data-label=""></td>
+      </tr>
+      {% for r in ref_rows %}
+      <tr{% if r.key == 'expense_items' %} id="expense-items"{% endif %}>
+        <td data-label="Синхронізація"><strong>Довідник «{{ r.title }}»</strong>
+          <div class="muted sync-note">таблиця «{{ r.st.table }}»{% if r.note %} · {{ r.note }}{% endif %}</div></td>
+        <td data-label="Кожні"><select name="pbi_minutes_{{ r.key }}" class="inline-select" aria-label="Довідник «{{ r.title }}»: кожні">
+          {% for value, label in REF_MINUTES.items() %}<option value="{{ value }}" {{ 'selected' if r.minutes == value }}>{{ label }}</option>{% endfor %}
+        </select></td>
+        <td data-label="Стан">
+          {% if r.st.error %}<span class="badge red">помилка</span> <span class="sync-error">{{ r.st.error }}</span>
+          {% elif r.st.source == 'powerbi' %}<span class="badge green">працює</span>
+          {% elif r.st.source in ('mock', 'copy') %}<span class="badge amber">{{ SRC[r.st.source] }}</span>
+          {% else %}<span class="badge grey">{{ SRC.get(r.st.source, r.st.source or 'ще не оновлено') }}</span>{% endif %}
+          <div class="muted sync-note">оновлено: {{ when(r.st.updated) }} · записів {{ r.count }}{% if r.st.count and r.st.active is defined and r.st.count != r.st.active %} (+{{ r.st.count - r.st.active }} помічених на видалення){% endif %}</div></td>
+        <td data-label=""></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if not expense_status.configured %}
+  <p class="muted">Щоб брати довідники з Power BI, задайте в App Service змінні <code>PBI_GROUP_ID</code> і <code>PBI_DATASET_ID</code>.</p>
+  {% endif %}
+  <button type="submit" class="btn btn-primary btn-sm">Зберегти</button>
+</form>

@@ -42,7 +42,8 @@ def _mock():
     return [_record(c["guid"], c["code"], c["name"], c["full_name"], False) for c in MOCK]
 
 
-_table = pbi_cache.CachedTable("currencies", "PBI_CURRENCIES_TABLE", "Currencies", parse, _mock)
+_table = pbi_cache.CachedTable("currencies", "PBI_CURRENCIES_TABLE", "Currencies", parse, _mock,
+                               ttl_minutes=pbi_cache.setting_minutes("currencies"))
 
 
 def codes():

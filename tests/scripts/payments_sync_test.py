@@ -112,9 +112,9 @@ c.post("/admin/settings", data={"tab": "reconcile", "payments_since": "вчор�
 check("bad date refused", app_settings.get("payments_since") == "2026-09-01")
 check("sync every 10 min by default", payments.sync_every() == timedelta(minutes=10) and 'name="payments_sync_minutes"' in html
       and "кожні 10 хв" in html and payments.status()["every_minutes"] == 10)
-c.post("/admin/settings", data={"tab": "reconcile", "payments_sync_minutes": "2"})
+c.post("/admin/settings", data={"tab": "sync", "payments_sync_minutes": "2"})  # частота — у «Розкладі синхронізацій»
 check("sync interval below 5 refused", payments.sync_minutes() == 10)
-c.post("/admin/settings", data={"tab": "reconcile", "payments_sync_minutes": "30"})
+c.post("/admin/settings", data={"tab": "sync", "payments_sync_minutes": "30"})
 st_ = payments.status()
 check("sync interval saved, used by sync_due", payments.sync_every() == timedelta(minutes=30) and "Кожні 30 хв" in page("/payments/reconcile")
       and not payments.sync_due())
