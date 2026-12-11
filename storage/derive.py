@@ -82,13 +82,47 @@ def light(req):
 NO_ASSETS_STATUSES = frozenset({"draft", "rework", "rejected", "cancelled"})
 
 
+def asset_line_id(line, index):
+    """Id рядка активу в заявці: збережений або (рядки, збережені до появи id) «i<номер>» за порядком."""
+    return line.get("id") or f"i{index}"
+
+
+def asset_receipts(req):
+    """Надходження активів заявки, від першого. Старий формат (один запис assets_received, рядки за порядком) —
+    перше надходження з id рядків «i<номер>»."""
+    out = list(req.get("asset_receipts") or [])
+    legacy = req.get("assets_received")
+    if legacy:
+        lines = [{**ln, "id": ln.get("id") or f"i{i}"} for i, ln in enumerate(legacy.get("lines") or [])]
+        out.insert(0, {**legacy, "lines": lines})
+    return out
+
+
+def asset_received_by_line(req):
+    """{id рядка: скільки фізично надійшло} — і внесене в реєстр, і дешевше за поріг."""
+    got = {}
+    for rc in asset_receipts(req):
+        for ln in rc.get("lines") or []:
+            got[ln["id"]] = got.get(ln["id"], 0) + int(ln.get("qty") or 0)
+    return got
+
+
+def asset_left(req):
+    """Скільки одиниць заявки ще не надійшло (усі рядки разом)."""
+    got = asset_received_by_line(req)
+    return sum(max(int(ln.get("qty") or 0) - got.get(asset_line_id(ln, i), 0), 0)
+               for i, ln in enumerate(req.get("assets") or []))
+
+
 def assets_state(req):
-    """Активи із заявки (assets.py): "received" — надходження підтверджено, "expected" — у заявці є рядки активів і
-    вона відправлена (погоджують, до оплати чи оплачено), інакше None."""
-    if req.get("assets_received"):
-        return "received"
-    if req.get("assets") and req["status"] not in NO_ASSETS_STATUSES:
+    """Активи із заявки (assets.py): "expected" — заявка відправлена (погоджують, до оплати чи оплачено), щось ще не
+    надійшло і очікування не закрито («решта не надійде»); "received" — було хоч одне надходження і більше нічого не
+    чекаємо; інакше None. Заявку повернули й додали рядок — після повторної відправки чекає лише різниця."""
+    if req.get("assets") and req["status"] not in NO_ASSETS_STATUSES and not req.get("assets_closed") \
+            and asset_left(req) > 0:
         return "expected"
+    if asset_receipts(req):
+        return "received"
     return None
 
 

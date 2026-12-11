@@ -32,16 +32,14 @@
       {% if errors.price %}<span class="err">{{ errors.price }}</span>{% endif %}
       {% if errors.currency %}<span class="err">{{ errors.currency }}</span>{% endif %}</div>
     <div class="field"><label for="as-dep" class="req">Відділ</label>
-      <select id="as-dep" name="department" class="{{ 'invalid' if errors.department }}">
+      <select id="as-dep" name="department" class="emp-dept {{ 'invalid' if errors.department }}">
         <option value="">—</option>
+        <option value="{{ RESERVE }}" {{ 'selected' if f.department == RESERVE }}>У резерв (без відділу й працівника)</option>
         {% for d in departments %}<option value="{{ d.code }}" {{ 'selected' if f.department == d.code }}>{{ d.name }}</option>{% endfor %}
       </select>
       {% if errors.department %}<span class="err">{{ errors.department }}</span>{% endif %}</div>
-    <div class="field"><label for="as-emp">Працівник</label>
-      <select id="as-emp" name="employee">
-        <option value="">— не закріплювати —</option>
-        {% for e in employees %}<option value="{{ e.guid }}" {{ 'selected' if f.employee == e.guid }}>{{ e.name }}</option>{% endfor %}
-      </select></div>
+    <div class="field"><label>Працівник</label>
+      <div class="emp-pick" data-name="employee" data-value="{{ f.employee or '' }}" data-label="{{ emp_name }}"></div></div>
     <div class="field"><label for="as-date" class="req">Дата надходження</label>
       <input type="date" id="as-date" name="received_on" value="{{ f.received_on or today.isoformat() }}" max="{{ today.isoformat() }}" class="{{ 'invalid' if errors.received_on }}">
       {% if errors.received_on %}<span class="err">{{ errors.received_on }}</span>{% endif %}</div>
@@ -54,4 +52,6 @@
   </div>
 </form>
 {% include "_asset_equiv.html" %}
+<script type="application/json" id="emp-data">{{ emp_data | tojson }}</script>
+<script src="{{ url_for('static', filename='employee-picker.js') }}"></script>
 {% endblock %}

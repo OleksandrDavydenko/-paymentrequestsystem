@@ -16,6 +16,7 @@
 """
 import re
 import threading
+import uuid
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation
 
@@ -32,9 +33,11 @@ import workflow as wf
 CURRENCIES = ("USD", "EUR", "UAH")
 CATEGORIES = {"mshp": "МШП", "fa": "ОЗ"}
 CATEGORY_HINTS = {"mshp": "малоцінні: одразу у витрати, облік кількісний", "fa": "основний засіб: оприбуткування в 1С"}
-STATUSES = {"in_use": "В експлуатації", "missing": "Не знайдено", "written_off": "Списано", "deleted": "Видалено"}
-STATUS_COLORS = {"in_use": "green", "missing": "amber", "written_off": "grey", "deleted": "red"}
-ACTIVE = ("in_use", "missing")  # з такими активами можна працювати: переміщати, переоцінювати, списувати
+STATUSES = {"in_use": "В експлуатації", "reserve": "У резерві", "missing": "Не знайдено", "written_off": "Списано",
+            "deleted": "Видалено"}
+STATUS_COLORS = {"in_use": "green", "reserve": "blue", "missing": "amber", "written_off": "grey", "deleted": "red"}
+# з такими активами можна працювати: переміщати, переоцінювати, списувати, інвентаризувати
+ACTIVE = ("in_use", "reserve", "missing")
 EVENTS = {"received": "Надходження із заявки", "manual": "Додано вручну", "moved": "Переміщення",
           "revalued": "Переоцінка", "written_off": "Списання", "inv_found": "Інвентаризація: є в наявності",
           "inv_missing": "Інвентаризація: не знайдено", "deleted": "Видалено адміністратором",
@@ -251,8 +254,22 @@ def inv_label(asset_id):
 
 # ---------------------------------------------------------------- рядки активів у заявці
 
+_LINE_ID = re.compile(r"^[a-z0-9]{1,16}$")
+
+
+def line_id(line, index):
+    """Id рядка активу (derive.asset_line_id): за ним рахується, скільки з рядка вже надійшло."""
+    from storage import derive
+    return derive.asset_line_id(line, index)
+
+
+def lines_with_ids(req):
+    return [{**ln, "id": line_id(ln, i)} for i, ln in enumerate(req.get("assets") or [])]
+
+
 def parse_lines(form):
-    """Рядки з форми заявки: assets-<N>-name / -qty / -price і галочка assets_none. Повертає (рядки, немає, помилка)."""
+    """Рядки з форми заявки: assets-<N>-id / -name / -qty / -price і галочка assets_none. Повертає (рядки, немає,
+    помилка). Рядок без id (доданий щойно) отримує новий."""
     indexes = sorted({int(m.group(1)) for k in form if (m := re.fullmatch(r"assets-(\d+)-name", k))})
     lines, error = [], None
     for i in indexes:
@@ -261,7 +278,9 @@ def parse_lines(form):
         if not name and not str(qty_raw).strip() and not str(price_raw).strip():
             continue  # порожній рядок
         qty, price = parse_qty(qty_raw), parse_money(price_raw)
-        line = {"name": name, "qty": qty, "price": price, "qty_raw": qty_raw, "price_raw": price_raw}
+        raw_id = (form.get(f"assets-{i}-id") or "").strip()
+        line = {"id": raw_id if _LINE_ID.match(raw_id) else uuid.uuid4().hex[:8], "name": name, "qty": qty,
+                "price": price, "qty_raw": qty_raw, "price_raw": price_raw}
         if not name:
             error = "У кожному рядку активу вкажіть найменування"
         elif qty is None or not 1 <= qty <= MAX_QTY:
@@ -280,12 +299,27 @@ def lines_total(lines):
 
 
 def lines_error(req):
-    """Рядки активів разом не більші за суму заявки (менше можна: у заявці буває й доставка, послуги…)."""
+    """Рядки активів разом не більші за суму заявки (менше можна: у заявці буває й доставка, послуги…). Рядок, з якого
+    вже щось надійшло, не можна прибрати чи зменшити нижче отриманого: зайве в реєстрі списують."""
     total = lines_total(req.get("assets"))
     if req.get("amount") and total > req["amount"]:
         cur = req.get("currency") or ""
         return (f"Активи разом — {money(total)} {cur}, це більше за суму заявки ({money(req['amount'])} {cur}). "
                 "Перевірте кількість і ціни")
+    got = received_by_line(req)
+    if got:
+        lines = {line_id(ln, i): ln for i, ln in enumerate(req.get("assets") or [])}
+        names = {ln["id"]: ln["name"] for rc in receipts(req) for ln in rc.get("lines") or []}
+        for lid, qty in got.items():
+            if not qty:
+                continue
+            ln = lines.get(lid)
+            if ln is None:
+                return (f"«{names.get(lid, lid)}» уже надійшло ({qty} шт.) — рядок не можна прибрати. Якщо актив "
+                        "зайвий, спишіть його в реєстрі")
+            if (ln.get("qty") or 0) < qty:
+                return (f"«{ln['name']}»: уже надійшло {qty} шт., менше не можна. Якщо актив зайвий, спишіть його "
+                        "в реєстрі")
     return None
 
 
@@ -300,13 +334,39 @@ def submit_error(req):
 
 
 def clean_for_save(lines):
-    return [{"name": ln["name"], "qty": ln["qty"], "price": ln["price"]} for ln in lines]
+    return [{"id": ln["id"], "name": ln["name"], "qty": ln["qty"], "price": ln["price"]} for ln in lines]
+
+
+def quantities(lines):
+    """{id рядка: кількість} — щоб помітити, що перелік змінили."""
+    return {line_id(ln, i): ln.get("qty") for i, ln in enumerate(lines or [])}
 
 
 def state(req):
     """Стан активів заявки для картки: None, "expected" або "received"."""
     from storage import derive
     return derive.assets_state(req)
+
+
+def receipts(req):
+    from storage import derive
+    return derive.asset_receipts(req)
+
+
+def received_by_line(req):
+    from storage import derive
+    return derive.asset_received_by_line(req)
+
+
+def remaining(req):
+    """Рядки заявки з тим, скільки замовлено, надійшло і ще чекаємо: [{id, name, qty, price, received, left}]."""
+    got = received_by_line(req)
+    out = []
+    for i, ln in enumerate(req.get("assets") or []):
+        lid = line_id(ln, i)
+        received = got.get(lid, 0)
+        out.append({**ln, "id": lid, "received": received, "left": max((ln.get("qty") or 0) - received, 0)})
+    return out
 
 
 # ---------------------------------------------------------------- сховище реєстру
@@ -526,19 +586,23 @@ def _event(action, user, department=None, employee_name=None, comment="", event_
 
 def _rows(name, code, qty, price, cur, department, employee, user, source, request_id=None, received_on=None,
           note=""):
+    """Записи реєстру; без відділу — «У резерві» (без відділу й працівника, зберігає відповідальний за статтею)."""
     now = clock.now()
+    reserve = not department
     base = {"name": name[:300], "expense_code": code, "request_id": request_id, "unit_cost": price, "currency": cur,
-            **costs(price, cur), "category": None, "department": department,
-            "employee": (employee or {}).get("guid"), "employee_name": (employee or {}).get("name"),
-            "status": "in_use", "source": source, "received_on": received_on or now.date(), "received_at": now,
+            **costs(price, cur), "category": None, "department": None if reserve else department,
+            "employee": None if reserve else (employee or {}).get("guid"),
+            "employee_name": None if reserve else (employee or {}).get("name"),
+            "status": "reserve" if reserve else "in_use", "source": source, "received_on": received_on or now.date(), "received_at": now,
             "received_by": user["email"], "received_by_name": user.get("name") or user["email"], "note": note or ""}
     return [dict(base) for _ in range(qty)]
 
 
-def receive(req, lines, user, note=""):
-    """Підтвердити надходження активів заявки. lines — [{name, qty, price, department, employee}] (кількість і ціну
-    відповідальний може виправити). Одиниці дешевші за нижній поріг у реєстр не потрапляють. Заявка отримує позначку
-    assets_received і запис в історії (зберігає її той, хто викликає). Повертає (створено одиниць, пропущено)."""
+def receive(req, lines, user, note="", close=False):
+    """Підтвердити надходження активів заявки (можна частинами). lines — [{id, name, qty, price, parts:[{qty,
+    department, employee}]}]: qty — скільки надійшло зараз, parts — як розподілити (відділ і працівник; без відділу —
+    у резерв). Одиниці дешевші за нижній поріг у реєстр не потрапляють. close — решта не надійде: заявка більше не
+    чекає. Запис у req["asset_receipts"] і в історії (зберігає заявку той, хто викликає). Повертає (створено, пропущено)."""
     cur = req.get("currency") or currency()
     created, skipped = 0, 0
     assigned = {}
@@ -548,20 +612,33 @@ def receive(req, lines, user, note=""):
         if unit_category(ln["price"], cur) == "below":
             skipped += ln["qty"]
             continue
-        dept_name = ln.get("department")
-        emp = ln.get("employee")
-        rows = _rows(ln["name"], req.get("expense_code"), ln["qty"], ln["price"], cur, ln.get("department"), emp, user,
-                     "request", request_id=req["id"], note=note)
-        ids = store().add(rows, _event("received", user, dept_name, (emp or {}).get("name"),
-                                       f"Заявка № {req.get('number') or req['id']}"))
-        created += ln["qty"]
-        if (emp or {}).get("email"):
-            assigned.setdefault(emp["email"], []).extend(
-                {"id": i, "name": ln["name"], "department": ln.get("department")} for i in ids)
-    req["assets_received"] = {"at": clock.now(), "by": user["email"], "by_name": user.get("name") or user["email"],
-                              "units": created, "skipped": skipped,
-                              "lines": [{"name": ln["name"], "qty": ln["qty"], "price": ln["price"]} for ln in lines]}
-    summary = f"у реєстр — {created} од." + (f", дешевші за поріг (лише витрати) — {skipped} од." if skipped else "")
+        for part in ln.get("parts") or [{"qty": ln["qty"], "department": ln.get("department"),
+                                          "employee": ln.get("employee")}]:
+            if not part["qty"]:
+                continue
+            dept, emp = part.get("department"), part.get("employee")
+            rows = _rows(ln["name"], req.get("expense_code"), part["qty"], ln["price"], cur, dept, emp, user,
+                         "request", request_id=req["id"], note=note)
+            ids = store().add(rows, _event("received", user, dept, (emp or {}).get("name") if dept else None,
+                                           f"Заявка № {req.get('number') or req['id']}"
+                                           + ("" if dept else " · у резерв")))
+            created += part["qty"]
+            if dept and (emp or {}).get("email"):
+                assigned.setdefault(emp["email"], []).extend(
+                    {"id": i, "name": ln["name"], "department": dept} for i in ids)
+    accepted = sum(ln["qty"] or 0 for ln in lines)
+    req.setdefault("asset_receipts", []).append({
+        "at": clock.now(), "by": user["email"], "by_name": user.get("name") or user["email"], "units": created,
+        "skipped": skipped, "note": note or "", "closed": bool(close),
+        "lines": [{"id": ln["id"], "name": ln["name"], "qty": ln["qty"] or 0, "price": ln["price"]}
+                  for ln in lines if ln["qty"]]})
+    if close:
+        req["assets_closed"] = True
+    summary = (f"надійшло {accepted} од.: у реєстр — {created}"
+               + (f", дешевші за поріг (лише витрати) — {skipped}" if skipped else ""))
+    left = sum(r["left"] for r in remaining(req))
+    if left:
+        summary += f"; ще чекаємо {left} од." if not close else f"; решта ({left} од.) не надійде"
     if note:
         summary += f". {note}"
     wf.add_history(req, "assets_received", user, "", summary, req["status"], req["status"])
@@ -582,7 +659,7 @@ def add_manual(name, code, qty, price, cur, department, employee, user, received
     """Додати активи вручну (покупки поза заявками, первинне наповнення реєстру). Повертає id створених."""
     rows = _rows(name, code, qty, price, cur, department, employee, user, "manual", received_on=received_on, note=note)
     ids = store().add(rows, _event("manual", user, department, (employee or {}).get("name"), note))
-    if (employee or {}).get("email"):
+    if department and (employee or {}).get("email"):
         _notify_assigned({employee["email"]: [{"id": i, "name": name, "department": department} for i in ids]}, user,
                          "додано в реєстр")
     return ids
@@ -602,17 +679,23 @@ def can_operate(asset, op, email, roles):
 
 
 def move(assets_, department, employee, user, on, comment=""):
-    """Перемістити: інший відділ і / або працівник (без працівника — закріплено за відділом)."""
-    emp = employee or {}
+    """Перемістити: інший відділ і / або працівник (без працівника — закріплено за відділом). Без відділу — у резерв:
+    без відділу й працівника. З резерву у відділ — знову «в експлуатації»."""
+    emp = {} if not department else (employee or {})
     changes, assigned = [], []
     for a in assets_:
         if emp.get("guid") and emp["guid"] != a.get("employee"):
             assigned.append({**a, "department": department})
-        dept_was = departments.get_name(a["department"]) if a.get("department") else "—"
-        before = " · ".join(x for x in (dept_was, a.get("employee_name") or "") if x)
-        changes.append((a["id"], {"department": department, "employee": emp.get("guid"),
-                                  "employee_name": emp.get("name")},
-                        _event("moved", user, department, emp.get("name"), _join(f"було: {before}", comment), on)))
+        if a["status"] == "reserve":
+            before = "резерв"
+        else:
+            dept_was = departments.get_name(a["department"]) if a.get("department") else "—"
+            before = " · ".join(x for x in (dept_was, a.get("employee_name") or "") if x)
+        status = "reserve" if not department else ("in_use" if a["status"] == "reserve" else a["status"])
+        changes.append((a["id"], {"department": department or None, "employee": emp.get("guid"),
+                                  "employee_name": emp.get("name"), "status": status},
+                        _event("moved", user, department or None, emp.get("name"),
+                               _join(("у резерв; " if not department else "") + f"було: {before}", comment), on)))
     store().update(changes)
     if emp.get("email") and assigned:
         _notify_assigned({emp["email"]: assigned}, user, "переміщення")
@@ -647,7 +730,8 @@ def hold_inventory(lines, department, code, user, held_on, note=""):
                                  "missing": len(lines) - found, "valued": valued, "note": note or ""})
     changes = []
     for a, ok, value, cur in lines:
-        fields = {"inventory_on": held_on, "status": "in_use" if ok else "missing"}
+        found_status = "reserve" if (a["status"] == "reserve" or not a.get("department")) else "in_use"
+        fields = {"inventory_on": held_on, "status": found_status if ok else "missing"}
         priced = ok and value is not None
         if priced:
             fields.update(current_value=value, current_currency=cur, current_on=held_on)

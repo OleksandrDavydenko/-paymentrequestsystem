@@ -31,7 +31,7 @@
           <div class="muted as-sub">{{ REQ_STATUSES[r.status][0] }} · {{ r.created_at | d }}</div></div></td>
         <td data-label="Стаття"><div><span class="exp-code-chip">{{ r.expense_code }}</span> {{ item_name(r.expense_code) }}</div></td>
         <td data-label="Відділ · автор"><div>{{ dept_name(r.department) if r.department else '—' }}<div class="muted as-sub">{{ r.author_name or r.author_email }}</div></div></td>
-        <td data-label="Активи"><ul class="as-lines">{% for ln in r.assets %}<li>{{ ln.name }} — {{ ln.qty }} × {{ amoney(ln.price) }} {{ r.currency }}</li>{% endfor %}</ul></td>
+        <td data-label="Активи"><ul class="as-lines">{% for ln in remaining(r) if ln.left %}<li>{{ ln.name }} — {{ ln.left }} × {{ amoney(ln.price) }} {{ r.currency }}{% if ln.received %} <span class="muted">(уже надійшло {{ ln.received }} з {{ ln.qty }})</span>{% endif %}</li>{% endfor %}</ul></td>
         <td data-label="Разом" class="num">{{ amoney(lines_total(r.assets)) }} {{ r.currency }}</td>
         <td>{% if can_manage(r.expense_code) %}<a href="{{ url_for('assets.receive', request_id=r.id) }}" class="btn btn-primary btn-sm">Підтвердити надходження</a>
           {% else %}<span class="muted">підтверджує відповідальний за статтею</span>{% endif %}</td>
@@ -141,7 +141,7 @@
         <td data-label="Категорія"><span class="badge {{ 'blue' if a.category_now == 'fa' else 'grey' }}">{{ CATEGORIES[a.category_now] }}</span></td>
         <td data-label="Стаття" data-sort="{{ item_name(a.expense_code) or a.expense_code }}"><div>{{ item_name(a.expense_code) or a.expense_code }}
           <div class="muted as-sub">{{ a.expense_code }}</div></div></td>
-        <td data-label="Відділ">{{ dept_name(a.department) if a.department else '—' }}</td>
+        <td data-label="Відділ">{{ dept_name(a.department) if a.department else ('Резерв' if a.status == 'reserve' else '—') }}</td>
         <td data-label="Працівник">{{ a.employee_name or '—' }}</td>
         <td data-label="Первісна" class="num" data-sort="{{ a.cost_usd or a.unit_cost }}">{{ amoney(a.unit_cost) }} {{ a.currency }}</td>
         <td data-label="Поточна" class="num" data-sort="{{ a.cost_now or 0 }}"><div>{{ amoney(a.cost_now) }}

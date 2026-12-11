@@ -35,7 +35,7 @@ from .errors import StaleRequestError
 logger = logging.getLogger(__name__)
 
 # Змініть, коли змінюється derive.light / derive.columns: при запуску всі заявки перерахуються
-DERIVED_VERSION = "2"
+DERIVED_VERSION = "3"
 
 LIGHT_COLUMNS = [
     R.c.id, R.c.number, R.c.status, R.c.author_email, R.c.author_name, R.c.department, R.c.created_at,

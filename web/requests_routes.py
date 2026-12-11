@@ -267,6 +267,9 @@ def request_card(request_id=None, *, context):
                 problem = problem or assets.lines_error(req)
                 if problem:
                     errors["assets"] = problem
+                if req.get("assets_closed") and assets.quantities(req["assets"]) != assets.quantities(
+                        existing.get("assets")):
+                    req.pop("assets_closed")  # перелік змінили — знову чекаємо те, що ще не надійшло
             else:
                 req["assets"], req["assets_none"] = [], False
         if not errors and request.form.get("action") == "submit":
@@ -415,7 +418,9 @@ def _render_card(req, existing, errors, user, roles, budget_items, contractor_li
         asset_codes=sorted(assets.items()) if assets.enabled() else [],
         asset_lines=req.get("assets") or [],
         asset_state=assets.state(req) if req.get("id") else None,
-        asset_received=req.get("assets_received"),
+        asset_receipts=assets.receipts(req),
+        asset_rows=assets.remaining(req),
+        asset_got=assets.received_by_line(req),
         asset_can_receive=bool(req.get("id")) and assets.state(req) == "expected"
         and assets.can_manage(req.get("expense_code"), user["email"], roles),
         asset_threshold=assets.threshold_text(),

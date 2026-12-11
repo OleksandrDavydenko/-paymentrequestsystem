@@ -150,13 +150,14 @@ html = c.post(f"/assets/receive/{rid}", data={"r-0-qty": "2", "r-0-price": "1500
 check("department is required", "виберіть відділ" in html and assets.state(db.get_request(rid)) == "expected")
 html = c.post(f"/assets/receive/{rid}", data={"r-0-qty": "2", "r-0-price": "1500", "r-0-dep": dep, "r-0-emp": emp["guid"],
                                              "r-1-qty": "1", "r-1-price": "6000", "r-1-dep": dep, "note": "накладна 15",
-                                             "r-2-qty": "5", "r-2-price": "20", "r-2-dep": dep},
+                                             "r-2-qty": "5", "r-2-price": "20", "r-2-dep": dep, "close": "1"},
               follow_redirects=True).get_data(as_text=True)
 r = db.get_request(rid)
 units = assets.list_assets(request_id=rid)
 check("receipt confirmed: 3 units in the register, mice skipped", "у реєстр — 3 од." in html and len(units) == 3
       and "дешевші за нижній поріг — 5 од." in html)
-check("request marked and history entry", assets.state(r) == "received" and r["assets_received"]["units"] == 3
+check("request marked and history entry", assets.state(r) == "received" and assets.receipts(r)[0]["units"] == 3
+      and r.get("assets_closed") is True
       and any(h["action"] == "assets_received" and "накладна 15" in h["comment"] for h in r["history"])
       and rid not in db.asset_request_ids("expected") and rid in db.asset_request_ids("received"))
 laptops = [u for u in units if u["name"] == "Ноутбук Lenovo"]
@@ -171,6 +172,83 @@ html = page(f"/assets/{units[2]['id']}")
 check("asset card with history", "Сервер" in html and "Надходження із заявки" in html)
 login("ini@ftpua.com")
 check("request card: receipt confirmed", "надходження підтверджено" in page(f"/requests/{rid}"))
+
+# ---------- надходження частинами, розподіл, резерв
+login("ini@ftpua.com")
+pr, _ = create(IT, "9000", **{"assets-0-name": "Ноутбук Dell", "assets-0-qty": "3", "assets-0-price": "1500",
+                              "assets-1-name": "Монітор", "assets-1-qty": "2", "assets-1-price": "400"})
+ids = [ln["id"] for ln in pr["assets"]]
+check("asset lines get stable ids", len(ids) == 2 and all(ids) and ids[0] != ids[1])
+login("it@ftpua.com")
+html = page(f"/assets/receive/{pr['id']}")
+check("receipt form: ordered / received / waiting and a split button", "чекаємо 3" in html and "rc-split" in html
+      and 'name="r-0-p0-dep"' in html and "emp-data" in html)
+html = c.post(f"/assets/receive/{pr['id']}", data={
+    "r-0-qty": "2", "r-0-price": "1500",
+    "r-0-p0-qty": "1", "r-0-p0-dep": dep, "r-0-p0-emp": emp["guid"],
+    "r-0-p1-qty": "1", "r-0-p1-dep": "__reserve__",
+    "r-1-qty": "0", "r-1-price": "400", "r-1-p0-dep": dep}, follow_redirects=True).get_data(as_text=True)
+pr = db.get_request(pr["id"])
+got = assets.list_assets(request_id=pr["id"])
+check("partial receipt: 2 of 3 laptops, one to the employee, one to the reserve", len(got) == 2
+      and sorted(a["status"] for a in got) == ["in_use", "reserve"]
+      and next(a for a in got if a["status"] == "reserve")["department"] is None
+      and next(a for a in got if a["status"] == "in_use")["employee_name"] == emp["name"])
+check("…the request still waits for the rest", assets.state(pr) == "expected" and "ще чекаємо 3 од." in html
+      and [ln["left"] for ln in assets.remaining(pr)] == [1, 2])
+html = c.post(f"/assets/receive/{pr['id']}", data={
+    "r-0-qty": "1", "r-0-price": "1500", "r-0-p0-qty": "1", "r-0-p0-dep": dep,
+    "r-0-p1-qty": "1", "r-0-p1-dep": "__reserve__",
+    "r-1-qty": "2", "r-1-price": "400", "r-1-p0-dep": dep}, follow_redirects=True).get_data(as_text=True)
+check("parts must add up to the received quantity", "розподілено 2 шт., а надійшло 1" in html
+      and len(assets.list_assets(request_id=pr["id"])) == 2)
+html = c.post(f"/assets/receive/{pr['id']}", data={
+    "r-0-qty": "2", "r-0-price": "1500", "r-0-p0-dep": dep, "r-1-qty": "2", "r-1-price": "400", "r-1-p0-dep": dep},
+    follow_redirects=True).get_data(as_text=True)
+check("more than still expected is refused", "від 0 до 1" in html)
+c.post(f"/assets/receive/{pr['id']}", data={"r-0-qty": "1", "r-0-price": "1500", "r-0-p0-dep": dep,
+                                            "r-1-qty": "2", "r-1-price": "400", "r-1-p0-dep": "__reserve__"})
+pr = db.get_request(pr["id"])
+check("second receipt closes it", assets.state(pr) == "received" and len(assets.receipts(pr)) == 2
+      and len(assets.list_assets(request_id=pr["id"])) == 5)
+
+# заявку повернули в чернетку: прибрати отримане не можна, додали рядок — чекаємо лише різницю
+pr["status"] = "draft"
+db.save_request(pr)
+login("ini@ftpua.com")
+form = {**BASE, "expense_code": IT, "amount": "9500", "action": "save", "assets_sent": "1",
+        "assets-0-id": ids[0], "assets-0-name": "Ноутбук Dell", "assets-0-qty": "2", "assets-0-price": "1500",
+        "assets-1-id": ids[1], "assets-1-name": "Монітор", "assets-1-qty": "2", "assets-1-price": "400"}
+html = c.post(f"/requests/{pr['id']}", data=form, follow_redirects=True).get_data(as_text=True)
+check("back in draft: cannot go below what already arrived", "уже надійшло 3 шт., менше не можна" in html)
+form.update({"assets-0-qty": "3", "assets-2-name": "Док-станція", "assets-2-qty": "1", "assets-2-price": "200",
+             "action": "submit"})
+c.post(f"/requests/{pr['id']}", data=form)
+pr = db.get_request(pr["id"])
+check("…added a line and resubmitted: waits only for the new one", assets.state(pr) == "expected"
+      and [ln["left"] for ln in assets.remaining(pr)] == [0, 0, 1])
+login("it@ftpua.com")
+check("expected list shows only what is still due", "Док-станція" in page("/assets?tab=expected"))
+
+# старий формат (один запис assets_received) читається
+legacy = {"status": "paid", "assets": [{"name": "A", "qty": 2, "price": 500}],
+          "assets_received": {"at": clock.now(), "by_name": "x", "units": 2, "lines": [{"name": "A", "qty": 2}]}}
+check("legacy single receipt is read", assets.state(legacy) == "received" and assets.received_by_line(legacy) == {"i0": 2})
+
+# переміщення з резерву і в резерв
+res = next(a for a in assets.list_assets(request_id=pr["id"]) if a["status"] == "reserve" and a["name"] == "Ноутбук Dell")
+c.post("/assets/op/move", data={"ids": res["id"], "department": dep, "employee": emp["guid"], "on": today.isoformat()})
+check("move out of the reserve -> in use with the employee", assets.get(res["id"])["status"] == "in_use"
+      and assets.get(res["id"])["employee_name"] == emp["name"])
+c.post("/assets/op/move", data={"ids": res["id"], "department": "__reserve__", "employee": emp["guid"],
+                                "on": today.isoformat()})
+a = assets.get(res["id"])
+check("move to the reserve: no department or employee", a["status"] == "reserve" and not a["department"]
+      and not a["employee_name"] and "у резерв" in assets.events_of(res["id"])[-1]["comment"])
+check("register filter «У резерві»", assets.inv_label(res["id"]) in page("/assets?tab=register&st=reserve"))
+html = page(f"/assets/op/move?ids={res['id']}")
+check("move form: reserve option and employee search", "__reserve__" in html and "emp-pick" in html
+      and "employee-picker.js" in html)
 
 # ---------- поріг ОЗ змінили — категорія за новим порогом
 app_settings.set("assets_fa_threshold", 1000, "t")
@@ -326,7 +404,7 @@ check("off: responsible closed again", status("/assets") == 403)
 login("ini@ftpua.com")
 r, _ = create(IT, "700")
 check("off: submit without asset lines", r and r["status"] != "draft")
-check("off: registry data kept", len(assets.list_assets()) == 9)
+check("off: registry data kept", len(assets.list_assets()) == 14)
 
 print("ALL OK" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

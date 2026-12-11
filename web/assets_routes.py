@@ -6,6 +6,7 @@
 списувати й проводити інвентаризацію — відповідальний або адміністратор (assets.can_manage); видаляти — лише
 адміністратор. Кожна дія — подія в історії активу.
 """
+import re
 from datetime import date
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
@@ -24,7 +25,9 @@ bp = Blueprint("assets", __name__)
 
 TABS = {"expected": "Чекають надходження", "register": "Реєстр", "inventories": "Інвентаризації"}
 # Фільтр стану в реєстрі: діючі (в експлуатації й не знайдені) — типово; видалені бачить лише адміністратор
-STATES = {"active": "Діючі", "missing": "Не знайдено", "written_off": "Списані", "deleted": "Видалені"}
+STATES = {"active": "Діючі", "reserve": "У резерві", "missing": "Не знайдено", "written_off": "Списані",
+          "deleted": "Видалені"}
+RESERVE = "__reserve__"  # «Куди» = у резерв: без відділу й працівника
 
 
 def _codes():
@@ -34,6 +37,21 @@ def _codes():
 def _employee_options():
     """Співробітники з 1С (не звільнені): [{guid, name, department}] за прізвищем."""
     return [e for e in employees.all_employees() if not e.get("deleted")]
+
+
+def _employee_data():
+    """Співробітники для пошуку (static/employee-picker.js): [{guid, name, dept, dept_name}]."""
+    return [{"guid": e["guid"], "name": e["name"], "dept": e.get("department") or "",
+             "dept_name": departments.get_name(e["department"]) if e.get("department") else ""}
+            for e in _employee_options()]
+
+
+def _place(raw):
+    """Куди закріпити: (відділ або None, у резерв?, помилка)."""
+    if raw == RESERVE:
+        return None, True, None
+    dept = _department(raw)
+    return dept, False, None if dept else "виберіть відділ або «У резерв»"
 
 
 def _employee(guid):
@@ -124,79 +142,114 @@ def index(*, context):
         can_add_manual=any(assets.can_add_manual(c, g.user["email"], g.roles) for c in manage),
         can_view_request=lambda r: wf.can_view(r, g.roles, g.user["email"]), totals=totals,
         threshold_text=assets.threshold_text(), own_only=codes is not None, lines_total=assets.lines_total,
-        REQ_STATUSES=wf.STATUSES, inventories=assets.inventories(codes) if tab == "inventories" else [],
+        REQ_STATUSES=wf.STATUSES, remaining=assets.remaining, inventories=assets.inventories(codes) if tab == "inventories" else [],
         **_common())
 
 
 def _receive_lines(form, req):
-    """Рядки підтвердження з форми: кількість і ціна (можна виправити), відділ, працівник. (рядки, помилка)."""
-    lines, error = [], None
-    for i, src in enumerate(req.get("assets") or []):
-        qty, price = assets.parse_qty(form.get(f"r-{i}-qty")), assets.parse_money(form.get(f"r-{i}-price"))
-        dept = _department(form.get(f"r-{i}-dep"))
-        line = {"name": src["name"], "qty": qty, "price": price, "department": dept,
-                "employee": _employee(form.get(f"r-{i}-emp")),
-                "qty_raw": form.get(f"r-{i}-qty", ""), "price_raw": form.get(f"r-{i}-price", ""),
-                "dep_raw": form.get(f"r-{i}-dep", ""), "emp_raw": form.get(f"r-{i}-emp", "")}
-        if qty is None or qty > assets.MAX_QTY:
-            error = f"«{src['name']}»: кількість — ціле число від 0 до {assets.MAX_QTY} (0 — не надійшло)"
+    """Рядки підтвердження з форми. По кожному рядку, що ще чекає: r-<i>-qty і -price (скільки надійшло зараз і за
+    якою ціною), частини розподілу r-<i>-p<k>-qty / -dep / -emp (відділ або «У резерв», працівник). Одна частина —
+    уся кількість. Повертає (рядки для assets.receive, рядки для повторного показу форми, помилка)."""
+    lines, shown, error = [], [], None
+    for i, src in enumerate(assets.remaining(req)):
+        if not src["left"]:
+            shown.append(src)  # уже надійшло все — лише показати (номери рядків форми не зсуваються)
+            continue
+        qty_raw, price_raw = form.get(f"r-{i}-qty", ""), form.get(f"r-{i}-price", "")
+        qty, price = assets.parse_qty(qty_raw), assets.parse_money(price_raw)
+        below = price is not None and price > 0 and assets.unit_category(price, req.get("currency") or "") == "below"
+        ks = sorted({int(m.group(1)) for k in form if (m := re.fullmatch(rf"r-{i}-p(\d+)-dep", k))}) or [0]
+        parts, raw_parts = [], []
+        legacy = f"r-{i}-p0-dep" not in form  # форма без частин (відкрита до оновлення сайту): r-<i>-dep / -emp
+        for k in ks:
+            if legacy:
+                dep_raw, emp_raw = form.get(f"r-{i}-dep", ""), form.get(f"r-{i}-emp", "")
+            else:
+                dep_raw, emp_raw = form.get(f"r-{i}-p{k}-dep", ""), form.get(f"r-{i}-p{k}-emp", "")
+            pq_raw = form.get(f"r-{i}-p{k}-qty", "") if len(ks) > 1 else qty_raw
+            dept, reserve, place_error = _place(dep_raw)
+            emp = None if reserve else _employee(emp_raw)
+            parts.append({"qty": assets.parse_qty(pq_raw), "department": dept, "employee": emp,
+                          "place_error": place_error})
+            raw_parts.append({"qty_raw": pq_raw, "dep_raw": dep_raw, "emp_raw": emp_raw if emp else "",
+                              "emp_name": (emp or {}).get("name") or ""})
+        name = src["name"]
+        if qty is None or qty > src["left"]:
+            error = error or f"«{name}»: кількість — від 0 до {src['left']} (стільки ще чекаємо; 0 — не надійшло)"
         elif qty and (price is None or price <= 0):
-            error = f"«{src['name']}»: ціна за одиницю має бути більшою за 0"
-        elif qty and not dept:
-            error = f"«{src['name']}»: виберіть відділ, за яким закріпити актив"
-        lines.append(line)
-    if not error and not any(ln["qty"] for ln in lines):
-        error = "Нічого не надійшло? Вкажіть кількість хоча б в одному рядку"
-    return lines, error
+            error = error or f"«{name}»: ціна за одиницю має бути більшою за 0"
+        elif qty and below:
+            parts = []  # дешевше порогу — лише витрати: у реєстр не йде, розподіляти нічого
+        elif qty:
+            if any(p["qty"] is None or p["qty"] < 1 for p in parts):
+                error = error or f"«{name}»: у кожній частині розподілу вкажіть кількість від 1"
+            elif sum(p["qty"] for p in parts) != qty:
+                error = error or f"«{name}»: розподілено {sum(p['qty'] for p in parts)} шт., а надійшло {qty}"
+            elif any(p["place_error"] for p in parts):
+                error = error or f"«{name}»: {next(p['place_error'] for p in parts if p['place_error'])}"
+        lines.append({"id": src["id"], "name": name, "qty": qty, "price": price, "parts": parts})
+        shown.append({**src, "qty_raw": qty_raw, "price_raw": price_raw, "parts": raw_parts})
+    if not error and not any(ln["qty"] for ln in lines) and not form.get("close"):
+        error = "Нічого не надійшло? Вкажіть кількість хоча б в одному рядку або позначте, що решта не надійде"
+    return lines, shown, error
 
 
 @bp.route("/assets/receive/<int:request_id>", methods=["GET", "POST"])
 @login_required
 @requires_section("assets")
 def receive(request_id, *, context):
-    """Підтвердити надходження активів заявки (відповідальний за статтею або адміністратор)."""
+    """Підтвердити надходження активів заявки (відповідальний за статтею або адміністратор), частинами або цілком,
+    з розподілом рядка між відділами, працівниками й резервом."""
     req = db.get_request(request_id)
     if not req or assets.state(req) != "expected":
         if req and assets.state(req) == "received":
-            flash(f"Надходження за заявкою № {request_numbers.label(req['number'])} вже підтверджено", "success")
+            flash(f"Надходження за заявкою № {request_numbers.label(req['number'])} вже підтверджено — більше нічого "
+                  "не чекаємо", "success")
             return redirect(url_for("assets.index", tab="register"))
         abort(404)
     if not assets.can_manage(req.get("expense_code"), g.user["email"], g.roles):
         abort(403)
     cur = req.get("currency") or ""
-    lines, error = None, None
+    shown, error = None, None
     if request.method == "POST":
-        lines, error = _receive_lines(request.form, req)
+        lines, shown, error = _receive_lines(request.form, req)
         if error:
             flash(error, "error")
         else:
             note = (request.form.get("note") or "").strip()[:500]
-            created, skipped = assets.receive(req, lines, g.user, note)
+            close = bool(request.form.get("close"))
+            created, skipped = assets.receive(req, lines, g.user, note, close=close)
             try:
                 db.save_request(req)
             except db.StaleRequestError:
-                # Заявку щойно змінили — позначку й запис в історії додаємо до свіжої версії
+                # Заявку щойно змінили — надходження й запис в історії додаємо до свіжої версії
                 fresh = db.get_request(request_id)
-                fresh["assets_received"] = req["assets_received"]
+                fresh.setdefault("asset_receipts", []).append(req["asset_receipts"][-1])
+                if close:
+                    fresh["assets_closed"] = True
                 fresh.setdefault("history", []).append(req["history"][-1])
                 db.save_request(fresh)
-            text = f"Надходження за заявкою № {request_numbers.label(req['number'])} підтверджено: у реєстр — {created} од."
+            left = sum(r["left"] for r in assets.remaining(req))
+            text = f"Надходження за заявкою № {request_numbers.label(req['number'])}: у реєстр — {created} од."
             if skipped:
                 text += f"; дешевші за нижній поріг — {skipped} од. (лише витрати, без реєстру)"
+            if left and not close:
+                text += f"; ще чекаємо {left} од."
             flash(text, "success")
             return redirect(url_for("assets.index", tab="register" if created else "expected"))
-    if lines is None:
-        lines = [{"name": ln["name"], "qty": ln["qty"], "price": ln["price"], "qty_raw": ln["qty"],
-                  "price_raw": ln["price"], "dep_raw": req.get("department") or "", "emp_raw": ""}
-                 for ln in req.get("assets") or []]
-    for ln in lines:
-        price = ln["price"] if ln.get("price") is not None else None
-        ln["category"] = assets.unit_category(price, cur) if price else None
+    if shown is None:
+        shown = [{**src, "qty_raw": src["left"], "price_raw": src["price"],
+                  "parts": [{"qty_raw": src["left"], "dep_raw": req.get("department") or "", "emp_raw": "",
+                             "emp_name": ""}]}
+                 for src in assets.remaining(req)]
+    for ln in shown:
+        ln["category"] = assets.unit_category(ln["price"], cur) if ln.get("price") else None
     return render_template(
-        "asset_receive.html", user_name=g.user["name"], req=req, lines=lines, cur=cur,
-        departments=departments.get_departments(), employees=_employee_options(), dept_name=departments.get_name,
-        item_name=_item_name, CATEGORIES=assets.CATEGORIES, amoney=assets.money, threshold_text=assets.threshold_text(),
-        can_view_request=wf.can_view(req, g.roles, g.user["email"]), reqno=request_numbers.label)
+        "asset_receive.html", user_name=g.user["name"], req=req, lines=shown, cur=cur, RESERVE=RESERVE,
+        receipts=assets.receipts(req), departments=departments.get_departments(), emp_data=_employee_data(),
+        dept_name=departments.get_name, item_name=_item_name, CATEGORIES=assets.CATEGORIES, amoney=assets.money,
+        threshold_text=assets.threshold_text(), can_view_request=wf.can_view(req, g.roles, g.user["email"]),
+        reqno=request_numbers.label)
 
 
 @bp.route("/assets/new", methods=["GET", "POST"])
@@ -217,7 +270,7 @@ def new(*, context):
         code = f.get("expense_code") if f.get("expense_code") in codes else None
         qty, price = assets.parse_qty(f.get("qty")), assets.parse_money(f.get("price"))
         cur = f.get("currency") if f.get("currency") in assets.CURRENCIES else None
-        dept = _department(f.get("department"))
+        dept, reserve, place_error = _place(f.get("department"))
         received_on = _date(f.get("received_on"))
         if not name:
             errors["name"] = "Вкажіть найменування"
@@ -229,15 +282,16 @@ def new(*, context):
             errors["price"] = "Первісна вартість одиниці має бути більшою за 0"
         if not cur:
             errors["currency"] = "Виберіть валюту"
-        if not dept:
-            errors["department"] = "Виберіть відділ"
+        if place_error:
+            errors["department"] = "Виберіть відділ або «У резерв»"
         if received_on is None:
             errors["received_on"] = "Вкажіть дату надходження (не пізніше сьогодні)"
         if not errors and assets.unit_category(price, cur) == "below":
             errors["price"] = (f"Дешевше нижнього порогу ({assets.money(assets.min_amount())} {assets.currency()}) — "
                                "такі активи лише у витрати, у реєстр не вносяться")
         if not errors:
-            ids = assets.add_manual(name, code, qty, price, cur, dept, _employee(f.get("employee")), g.user, received_on,
+            ids = assets.add_manual(name, code, qty, price, cur, dept, None if reserve else _employee(f.get("employee")),
+                                    g.user, received_on,
                                     (f.get("note") or "").strip()[:500])
             flash(f"Додано в реєстр: {name} — {qty} од. ({assets.inv_label(ids[0])}"
                   + (f" … {assets.inv_label(ids[-1])}" if len(ids) > 1 else "") + ")", "success")
@@ -245,7 +299,8 @@ def new(*, context):
         flash("Перевірте виділені поля", "error")
     return render_template(
         "asset_new.html", user_name=g.user["name"], f=f, errors=errors, codes=codes, item_name=_item_name,
-        departments=departments.get_departments(), employees=_employee_options(), CURRENCIES=assets.CURRENCIES,
+        departments=departments.get_departments(), emp_data=_employee_data(), RESERVE=RESERVE,
+        emp_name=(_employee(f.get("employee")) or {}).get("name") or "", CURRENCIES=assets.CURRENCIES,
         default_currency=assets.currency(), today=clock.today(), threshold_text=assets.threshold_text(),
         asset_rates=assets.rates_for_js())
 
@@ -320,10 +375,10 @@ def operation(op, *, context):
         if on is None:
             errors["on"] = "Вкажіть дату (не пізніше сьогодні)"
         if op == "move":
-            dept = _department(f.get("department"))
-            emp = _employee(f.get("employee"))
-            if not dept:
-                errors["department"] = "Виберіть відділ"
+            dept, reserve, place_error = _place(f.get("department"))
+            emp = None if reserve else _employee(f.get("employee"))
+            if place_error:
+                errors["department"] = "Виберіть відділ або «У резерв»"
             if not errors:
                 assets.move(rows, dept, emp, g.user, on, comment)
         elif op == "revalue":
@@ -354,7 +409,8 @@ def operation(op, *, context):
         a["cost_now"] = assets.current_in(a)
     return render_template(
         "asset_op.html", op=op, OPS=assets.OPS, rows=rows, f=f, errors=errors, back=back, today=clock.today(),
-        departments=departments.get_departments(), employees=_employee_options(), CURRENCIES=assets.CURRENCIES,
+        departments=departments.get_departments(), emp_data=_employee_data(), RESERVE=RESERVE,
+        emp_name=(_employee(f.get("employee")) or {}).get("name") or "", CURRENCIES=assets.CURRENCIES,
         asset_rates=assets.rates_for_js(), **_common())
 
 

@@ -517,8 +517,9 @@ def send_assets_expected(req):
             return []
         number = request_numbers.label(req["number"])
         subject = f"Заявка № {number}: підтвердіть надходження активів"
-        items = [f"{ln['name']} — {ln['qty']} шт. × {_money(ln['price'])} {req.get('currency') or ''}"
-                 for ln in req.get("assets") or []]
+        items = [f"{ln['name']} — {ln['left']} шт. × {_money(ln['price'])} {req.get('currency') or ''}"
+                 + (f" (уже надійшло {ln['received']})" if ln["received"] else "")
+                 for ln in assets.remaining(req) if ln["left"]]
         sent = []
         for email in assets.responsible(req.get("expense_code")):
             args = {"headline": f"Заявку № {number} оплачено — підтвердіть надходження активів",

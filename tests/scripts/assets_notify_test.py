@@ -66,7 +66,14 @@ check("receipt with an employee -> one letter to the employee", [x[0] for x in m
       and "За вами закріпили: Ноутбук Lenovo (2 шт.)" in mails[0][1] and "МА-000001" in mails[0][2])
 with m.app.test_request_context():
     notifications.notify("pay", db.get_request(req["id"]), {"email": "acc@ftpua.com", "name": "Бухгалтер"})
-check("receipt confirmed -> no more «підтвердіть надходження»", not [x for x in flush() if "надходження" in x[1]])
+mails = [x for x in flush() if "надходження" in x[1]]
+check("2 of 3 received -> the letter lists only what is still due", len(mails) == 1
+      and "Ноутбук Lenovo — 1 шт." in mails[0][2] and "уже надійшло 2" in mails[0][2])
+login("it@ftpua.com")
+c.post(f"/assets/receive/{req['id']}", data={"r-0-qty": "0", "r-0-price": "1500", "r-0-p0-dep": dep, "close": "1"})
+with m.app.test_request_context():
+    notifications.notify("pay", db.get_request(req["id"]), {"email": "acc@ftpua.com", "name": "Бухгалтер"})
+check("«rest will not arrive» -> no more «підтвердіть надходження»", not [x for x in flush() if "надходження" in x[1]])
 
 # ---------- переміщення на іншого працівника -> лист новому; без працівника — без листа
 l1, l2 = (a["id"] for a in assets.list_assets(request_id=req["id"]))

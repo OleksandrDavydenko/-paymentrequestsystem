@@ -1921,3 +1921,30 @@ html[data-theme="dark"][data-nav="side"] header nav { --nav-line: var(--line); }
 /* «Звірка»: кнопка «Синхронізувати зараз» біля часу оновлення; «Розклад синхронізацій»: о котрій — раз на добу */
 .toolbar form.rc-sync { margin: 0; }
 .sync-hour { white-space: nowrap; margin-left: 4px; }
+/* Активи: скільки з рядка вже надійшло (заявка), журнал надходжень (картка заявки) */
+.as-got { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.as-receipt { font-size: 13px; margin: 2px 0; }
+/* Активи: надходження частинами з розподілом (asset_receive.html) і пошук працівника (employee-picker.js) */
+.rc-line { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+.rc-line.rc-done { opacity: .65; }
+.rc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
+.rc-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-bottom: 8px; }
+.rc-fields label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.rc-fields .as-qty { width: 80px; text-align: right; }
+.rc-fields .as-price { width: 120px; text-align: right; }
+.rc-sum.rc-bad { color: var(--danger); font-weight: 600; }
+.rc-parts { display: flex; flex-direction: column; gap: 6px; }
+.rc-part { display: grid; grid-template-columns: auto minmax(200px, 280px) minmax(220px, 1fr) auto; gap: 8px; align-items: center; }
+.rc-part .rc-part-qty { width: 70px; text-align: right; }
+.rc-part .rc-part-qty[hidden] { display: none; }
+.rc-split { margin-top: 6px; }
+.rc-close { display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; }
+.as-prev { margin-bottom: 10px; }
+.emp-pick { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; }
+.emp-pick .emp-input { flex: 1; min-width: 0; }
+.emp-pick .emp-clear { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 6px; }
+.emp-pick .emp-clear[hidden] { display: none; }
+.emp-suggest { top: 100%; }
+.emp-suggest .emp-all { color: var(--primary); font-weight: 600; border-top: 1px solid var(--line); }
+.emp-suggest .emp-empty { cursor: default; }
+@media (max-width: 720px) { .rc-part { grid-template-columns: 1fr; } }
