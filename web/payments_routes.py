@@ -276,6 +276,23 @@ def reconcile(*, context):
         can_allow="admin" in g.roles, sync=payments.status())
 
 
+@bp.route("/payments/sync", methods=["POST"])
+@login_required
+@requires_section("reconcile")
+def payments_sync_button(*, context):
+    """Кнопка «Синхронізувати зараз» у «Звірці»: забрати платежі з 1С й зіставити з заявками, не чекаючи розкладу
+    (зручно, коли звірка — раз на добу). Щойно звіряли (хвилина) — не повторювати; дві кнопки разом — одна звірка."""
+    import ops_log
+    at = payments.fresh()
+    if at:
+        flash(f"Платежі з 1С щойно синхронізовано — о {at:%H:%M}", "success")
+    else:
+        with ops_log.timed("payments_sync_button") as info:
+            state = info["result"] = payments.sync()
+        flash(*payments.sync_message(state))
+    return redirect(_next_url(url_for("payments.reconcile")))
+
+
 @bp.route("/payments/link-candidates")
 @login_required
 @requires(*wf.ACCOUNTANT_ROLES, "cfo", "admin")

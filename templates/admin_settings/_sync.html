@@ -8,7 +8,7 @@
   <input type="hidden" name="tab" value="sync">
   <div class="toolbar"><h2 style="margin:0">Розклад синхронізацій</h2>
     <span class="spacer"></span>
-    <button type="submit" formaction="{{ url_for('admin.admin_expense_refresh') }}" class="btn btn-sm">⟳ Оновити довідники зараз</button>
+    <button type="submit" formaction="{{ url_for('admin.admin_expense_refresh') }}" class="btn btn-sm" data-loading="Оновлюю…">⟳ Оновити довідники зараз</button>
   </div>
   <p class="muted" style="margin-top:0">Як часто {{ app_name }} забирає дані з 1С (через Power BI). Нові дані з'являються,
     коли вони вже є в Power BI — як часто оновлюється сама модель, задає її розклад у Power BI. Довідники оновлюються у
@@ -20,9 +20,15 @@
       <tr>
         <td data-label="Синхронізація"><strong>Звірка з платежами 1С</strong>
           <div class="muted sync-note">платежі з 1С → заявки, «Оплачено», розбіжності · таблиця «{{ sync_state.table }}»</div></td>
-        <td data-label="Кожні"><select name="payments_sync_minutes" class="inline-select" aria-label="Звірка з платежами: кожні">
-          {% for m in payments_presets %}<option value="{{ m }}" {{ 'selected' if m == payments_minutes }}>{{ m }} хв</option>{% endfor %}
-        </select></td>
+        <td data-label="Кожні"><select name="payments_sync_minutes" class="inline-select" aria-label="Звірка з платежами: кожні"
+                data-daily-toggle="payments-hour">
+          {% for m, label in payments_options %}<option value="{{ m }}" {{ 'selected' if m == payments_minutes }}>{{ label }}</option>{% endfor %}
+        </select>
+          {# «раз на добу» — о котрій (видно лише тоді); вдень — кнопкою «Синхронізувати зараз» тут або у «Звірці» #}
+          <span id="payments-hour" class="sync-hour" {{ 'hidden' if not payments_daily }}>о
+            <select name="payments_sync_hour" class="inline-select" aria-label="Звірка з платежами раз на добу: о котрій">
+              {% for value, label in PAYMENTS_SYNC_HOURS.items() %}<option value="{{ value }}" {{ 'selected' if payments_hour == value }}>{{ label }}</option>{% endfor %}
+            </select></span></td>
         <td data-label="Стан">
           {% if not sync_state.live %}<span class="badge amber">демо-платежі</span>
           {% elif sync_state.error %}<span class="badge red">помилка</span> <span class="sync-error">{{ sync_state.error }}</span>
@@ -30,7 +36,7 @@
           {% else %}<span class="badge grey">ще не було</span>{% endif %}
           <div class="muted sync-note">остання: {{ when(sync_state.synced_at) }} · нових / змінених {{ sync_state.loaded_last or 0 }}
             {%- if sync_state.took_short %} · тривала {{ sync_state.took_short }}{% endif %}</div></td>
-        <td data-label=""><button type="submit" formaction="{{ url_for('admin.payments_sync_now', back='sync') }}" class="btn btn-sm">⟳ Синхронізувати зараз</button></td>
+        <td data-label=""><button type="submit" formaction="{{ url_for('admin.payments_sync_now', back='sync') }}" class="btn btn-sm" data-loading="Синхронізую…">⟳ Синхронізувати зараз</button></td>
       </tr>
       {% if budget_enabled %}
       <tr>
@@ -45,7 +51,7 @@
           {% elif budget_state.updated %}<span class="badge green">працює</span>
           {% else %}<span class="badge grey">ще не оновлено</span>{% endif %}
           <div class="muted sync-note">оновлено: {{ when(budget_state.updated) }} · рядків {{ budget_state.count }}</div></td>
-        <td data-label=""><button type="submit" formaction="{{ url_for('admin.admin_budget_refresh') }}" class="btn btn-sm">⟳ Оновити зараз</button></td>
+        <td data-label=""><button type="submit" formaction="{{ url_for('admin.admin_budget_refresh') }}" class="btn btn-sm" data-loading="Оновлюю…">⟳ Оновити зараз</button></td>
       </tr>
       {% endif %}
       <tr>
@@ -87,3 +93,10 @@
   {% endif %}
   <button type="submit" class="btn btn-primary btn-sm">Зберегти</button>
 </form>
+<script>
+  // Звірка «раз на добу» — показати, о котрій
+  document.querySelectorAll('select[data-daily-toggle]').forEach(sel => {
+    const box = document.getElementById(sel.dataset.dailyToggle);
+    sel.addEventListener('change', () => { box.hidden = sel.value !== '1440'; });
+  });
+</script>

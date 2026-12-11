@@ -67,13 +67,48 @@ def auto_pay(req):
     return pay_mode(wf.accountant_role(req)) in ("auto", "both")
 
 
+DAILY = 1440                            # payments_sync_minutes «раз на добу»: о годині sync_hour() і кнопкою
+RETRY_AFTER_ERROR = timedelta(hours=1)  # раз на добу, а звірка впала (Power BI недоступний) — повторити за годину
+
+
 def sync_minutes():
-    """Як часто синхронізувати з 1С, хвилин («Налаштування → Звірка з 1С»)."""
+    """Як часто синхронізувати з 1С, хвилин («Інтеграція з 1С → Розклад синхронізацій»); DAILY — раз на добу."""
     return int(app_settings.get("payments_sync_minutes") or 10)
+
+
+def daily():
+    return sync_minutes() >= DAILY
+
+
+def sync_hour():
+    """О котрій звіряти, коли «раз на добу» (за київським часом)."""
+    raw = app_settings.get("payments_sync_hour")
+    try:
+        return min(max(int(raw), 0), 23) if raw not in (None, "") else 3
+    except (TypeError, ValueError):
+        return 3
 
 
 def sync_every():
     return timedelta(minutes=sync_minutes())
+
+
+def lease_every():
+    """Оренда фонової звірки (jobs.run) — не довша за годину: коли пора — вирішує sync_due, а оренда лише не дає
+    двом процесам звіряти разом (довга оренда після пропущеної ночі зсувала б наступну нічну звірку)."""
+    return min(sync_every(), timedelta(hours=1)) - timedelta(minutes=1)
+
+
+def schedule_label():
+    """«кожні 10 хв» або «раз на добу о 03:00» — для адмінки й сторінки «Звірка»."""
+    return f"раз на добу о {sync_hour():02d}:00" if daily() else f"кожні {sync_minutes()} хв"
+
+
+def daily_slot(now=None):
+    """Час останньої запланованої звірки «раз на добу»: сьогодні о sync_hour(), а якщо ще рано — учора."""
+    now = now or clock.now()
+    slot = now.replace(hour=sync_hour(), minute=0, second=0, microsecond=0)
+    return slot if now >= slot else slot - timedelta(days=1)
 
 
 def since():
@@ -742,19 +777,52 @@ def status():
     try:
         state = store().get_state()
         return {**state, "table": table(), "live": _live(), "every_minutes": sync_minutes(),
-                "took_short": ops_log.took_short(state.get("took"))}
+                "every_label": schedule_label(), "took_short": ops_log.took_short(state.get("took"))}
     except Exception as e:
-        return {"error": str(e)[:400], "table": table(), "live": _live(), "every_minutes": sync_minutes()}
+        return {"error": str(e)[:400], "table": table(), "live": _live(), "every_minutes": sync_minutes(),
+                "every_label": schedule_label()}
 
 
 def sync_due():
-    """Чи пора синхронізувати (минуло sync_every() з останньої спроби) — для фону й відкриття сторінок."""
+    """Чи пора синхронізувати — для фону й відкриття сторінок: минуло sync_every() з останньої спроби; «раз на добу» —
+    остання спроба була до сьогоднішньої sync_hour() (кнопка вдень теж рахується) або впала годину тому й більше."""
     st = status()
     last = max(st.get("synced_at") or "", st.get("failed_at") or "")
     try:
-        return not last or clock.now() - datetime.fromisoformat(last) >= sync_every()
+        if not last:
+            return True
+        now, last_at = clock.now(), datetime.fromisoformat(last)
+        if daily():
+            return last_at < daily_slot(now) or (bool(st.get("error")) and now - last_at >= RETRY_AFTER_ERROR)
+        return now - last_at >= sync_every()
     except ValueError:
         return True
+
+
+COOLDOWN = timedelta(minutes=1)  # кнопка «Синхронізувати зараз»: щойно звірили — не повторювати
+
+
+def fresh():
+    """Звірка пройшла щойно (без помилки) — кнопка в «Звірці» не запускає нову. Повертає час останньої або None."""
+    st = status()
+    try:
+        at = datetime.fromisoformat(st["synced_at"]) if st.get("synced_at") and not st.get("error") else None
+    except ValueError:
+        return None
+    return at if at and clock.now() - at < COOLDOWN else None
+
+
+def sync_message(state):
+    """Підсумок «Синхронізувати зараз» для flash: (текст, категорія)."""
+    if state.get("busy"):
+        return "Синхронізація вже йде — оновіть сторінку за хвилину", "success"
+    if state.get("error"):
+        return "Не вдалося забрати платежі з 1С: " + state["error"], "error"
+    paid = state.get("paid_last") or []
+    return (f"Платежі з 1С синхронізовано: рядків у копії {state.get('rows', 0)}, нових або змінених "
+            f"{state.get('loaded_last', 0)}, прив'язано платежів {state.get('linked_last', 0)}"
+            + (f", позначено оплаченими: {', '.join('№ ' + request_numbers.label(n) for n in paid)}" if paid else ""),
+            "success")
 
 
 def links_of_request(request_id):

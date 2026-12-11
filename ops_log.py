@@ -29,7 +29,8 @@ KEEP_DAYS = 30
 KINDS = {"slow": "Повільний запит", "job": "Фонова задача", "startup": "Старт сайту", "error": "Помилка",
          "profile": "Профіль запиту"}
 JOB_NAMES = {"payments_sync": "Звірка з платежами 1С", "payments_sync_now": "Звірка з 1С («Синхронізувати зараз»)",
-             "payments_sync_soon": "Звірка з 1С (після платіжки з обробки)", "handover_reminders": "Нагадування про готівку",
+             "payments_sync_soon": "Звірка з 1С (після платіжки з обробки)",
+             "payments_sync_button": "Звірка з 1С (кнопка у «Звірці»)", "handover_reminders": "Нагадування про готівку",
              "approver_reminders": "Нагадування погоджувачам", "pay_orphans": "Заявки, які нікому оплатити",
              "onec_sync": "Довідники з 1С", "budget_sync": "Бюджет з 1С (Power BI)",
              "budget_sync_now": "Бюджет з 1С («Оновити зараз»)",

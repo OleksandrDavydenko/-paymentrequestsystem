@@ -321,7 +321,9 @@ def _budget_sync_minutes():
 
 # «Розклад синхронізацій» (Інтеграція з 1С): як часто що забирати з 1С. Звірка з платежами — payments_sync_minutes,
 # бюджет — budget_sync_minutes; тут — співробітники й довідники з Power BI.
-PAYMENTS_SYNC_PRESETS = (5, 10, 15, 20, 30, 60, 120)  # варіанти у списку; саме налаштування — число 5–120
+PAYMENTS_SYNC_PRESETS = (5, 10, 15, 20, 30, 60, 120)  # варіанти у списку; саме налаштування — число 5–120 або
+PAYMENTS_SYNC_DAILY = 1440                             # «раз на добу» — о годині payments_sync_hour (і кнопкою)
+PAYMENTS_SYNC_HOURS = {str(h): f"{h:02d}:00" for h in range(24)}
 ONEC_SYNC_MINUTES = {"60": "1 година", "120": "2 години", "240": "4 години", "480": "8 годин", "1440": "раз на добу"}
 REF_MINUTES = {"15": "15 хвилин", "30": "30 хвилин", "60": "1 година", "120": "2 години", "240": "4 години",
                "480": "8 годин", "1440": "раз на добу"}
@@ -334,6 +336,10 @@ PBI_REFS = [("expense_items", "Статті витрат", 60), ("counterparties
 
 def _onec_sync_minutes():
     return ONEC_SYNC_MINUTES
+
+
+def _payments_sync_hours():
+    return PAYMENTS_SYNC_HOURS
 
 
 def _ref_minutes():
@@ -464,7 +470,10 @@ _LIST = [
     Setting("org_accountants", "Бухгалтери організацій", "payment", "json", {}, managed=True),
     # ---- Звірка з платежами 1С (payments.py)
     Setting("payments_since", "Звіряти платежі з 1С від дати", "reconcile", "text", "2026-09-01"),
-    Setting("payments_sync_minutes", "Синхронізація з 1С: кожні N хвилин", "sync", "int", 10, min=5, max=120),
+    Setting("payments_sync_minutes", "Звірка з платежами 1С: кожні N хвилин (1440 — раз на добу)", "sync", "int", 10,
+            min=5, max=PAYMENTS_SYNC_DAILY),
+    Setting("payments_sync_hour", "Звірка з платежами 1С раз на добу: о котрій", "sync", "choice", "3",
+            _payments_sync_hours),
     Setting("pay_mode_acc_cash", "«Оплачено»: бухгалтер по готівці", "reconcile", "choice", "manual", _pay_modes),
     Setting("pay_mode_acc_resident", "«Оплачено»: бухгалтер резидентів", "reconcile", "choice", "manual", _pay_modes),
     Setting("pay_mode_acc_nonresident", "«Оплачено»: бухгалтер нерезидентів", "reconcile", "choice", "manual", _pay_modes),

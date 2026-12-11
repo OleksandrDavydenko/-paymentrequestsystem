@@ -1,6 +1,7 @@
 """Фонові задачі: нагадування про передачу готівки, заявки «До оплати», які нікому оплатити (щогодини),
 щоденне обслуговування, синхронізація налаштувань,
-звірка з платежами 1С (як часто — «Налаштування → Звірка з 1С», за замовчуванням кожні 10 хвилин),
+звірка з платежами 1С (як часто — «Інтеграція з 1С → Розклад синхронізацій»: кожні 10 хвилин за замовчуванням або
+раз на добу о вибраній годині; ще — кнопкою «Синхронізувати зараз» і за пів хвилини після платіжки з обробки 1С),
 бюджет з Power BI (коли бюджет увімкнено; як часто — «Інтеграція з 1С → Бюджет з 1С», за замовчуванням 30 хвилин)."""
 import logging
 import os
@@ -147,7 +148,7 @@ def _payments_loop():
         try:
             docstore.sync()  # інтервал могли змінити в іншому процесі
             if payments.sync_due():
-                jobs.run("payments_sync", payments.sync_every() - timedelta(minutes=1), run_payments_sync)
+                jobs.run("payments_sync", payments.lease_every(), run_payments_sync)
         except Exception as e:
             logging.getLogger(__name__).exception("Помилка звірки з платежами 1С")
             alerts.report(e, "фонова задача «payments_sync»", base_url=_public_base_url())
@@ -208,7 +209,7 @@ def kick_payments_sync():
 
     def run():
         try:
-            jobs.run("payments_sync", payments.sync_every() - timedelta(minutes=1), run_payments_sync)
+            jobs.run("payments_sync", payments.lease_every(), run_payments_sync)
         except Exception:
             logging.getLogger(__name__).exception("Помилка звірки з платежами 1С")
         finally:

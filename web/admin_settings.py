@@ -248,8 +248,11 @@ def _context(tab):
         import payments
         on = budget.enabled()  # бюджет вимкнено — рядка немає й до Power BI по бюджет не звертаємося
         every = payments.sync_minutes()
-        ctx.update(sync_state=payments.status(),
-                   payments_presets=sorted({*schema.PAYMENTS_SYNC_PRESETS, every}), payments_minutes=every,
+        ctx.update(sync_state=payments.status(), payments_minutes=every,
+                   payments_options=[(m, "раз на добу" if m == schema.PAYMENTS_SYNC_DAILY else f"{m} хв")
+                                     for m in sorted({*schema.PAYMENTS_SYNC_PRESETS, schema.PAYMENTS_SYNC_DAILY, every})],
+                   payments_daily=payments.daily(), payments_hour=str(payments.sync_hour()),
+                   PAYMENTS_SYNC_HOURS=schema.PAYMENTS_SYNC_HOURS,
                    budget_enabled=on, budget_state=budget.status() if on else None,
                    budget_sync_minutes=str(budget.sync_minutes()), BUDGET_SYNC_MINUTES=schema.BUDGET_SYNC_MINUTES,
                    onec_auto=bool(app_settings.get("onec_auto_sync")), onec_last=app_settings.get("onec_auto_last"),
@@ -698,16 +701,7 @@ def payments_sync_now(*, context):
     import payments
     with ops_log.timed("payments_sync_now") as info:
         state = info["result"] = payments.sync(check_keys=True)
-    if state.get("busy"):
-        flash("Синхронізація вже йде — оновіть сторінку за хвилину", "success")
-    elif state.get("error"):
-        flash("Не вдалося забрати платежі з 1С: " + state["error"], "error")
-    else:
-        paid = state.get("paid_last") or []
-        flash(f"Платежі з 1С синхронізовано: рядків у копії {state.get('rows', 0)}, нових або змінених "
-              f"{state.get('loaded_last', 0)}, прив'язано платежів {state.get('linked_last', 0)}"
-              + (f", позначено оплаченими: {', '.join('№ ' + request_numbers.label(n) for n in paid)}" if paid else ""),
-              "success")
+    flash(*payments.sync_message(state))
     # з «Розкладу синхронізацій» — туди ж
     return redirect(settings_url("sync" if request.args.get("back") == "sync" else "reconcile"))
 

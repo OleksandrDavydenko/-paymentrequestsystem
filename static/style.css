@@ -1911,3 +1911,13 @@ html[data-theme="dark"][data-nav="side"] header nav { --nav-line: var(--line); }
   table.stack.sync-table td::before { float: none; display: block; margin: 0 0 2px; }
   table.stack.sync-table td[data-label=""]::before { content: none; }
 }
+
+/* Кнопка довгої дії, поки сервер працює (static/form-busy.js, data-loading) */
+.btn.is-loading { cursor: progress; opacity: .85; }
+.btn-spin { display: inline-block; width: .9em; height: .9em; margin-right: .45em; vertical-align: -.12em; box-sizing: border-box;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btn-spin .75s linear infinite; }
+@keyframes btn-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .btn-spin { animation-duration: 2.5s; } }
+/* «Звірка»: кнопка «Синхронізувати зараз» біля часу оновлення; «Розклад синхронізацій»: о котрій — раз на добу */
+.toolbar form.rc-sync { margin: 0; }
+.sync-hour { white-space: nowrap; margin-left: 4px; }
