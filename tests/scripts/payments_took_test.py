@@ -81,7 +81,7 @@ check("took: processing = total - fetch, by steps", abs(t["s"] - t["fetch"] - t[
       and list(steps) == STEPS and steps["пошук заявок для платежів"] >= 0.1 and sum(steps.values()) <= t["work"] + 0.02)
 check("took: CPU of processing is not the waiting", 0 <= t["cpu"] < t["work"])
 if payments.store() is payments._sql:
-    check("took: database queries of processing", t["db_n"] > 0 and t["db"] > 0)
+    check("took: database queries of processing", t["db_n"] > 0 and t["db"] >= 0)  # швидка база — 0.00 с
 check("took: saved with the state", (payments.store().get_state().get("took") or {}).get("fetch_n") == t["fetch_n"])
 
 # ---------- журнал роботи: підсумок задачі з розбивкою
