@@ -74,7 +74,8 @@ def ids_by_numbers(numbers):
 
 
 def payment_candidate_ids(paid_since):
-    """Заявки, з якими зіставляються платежі 1С: «До оплати» й оплачені починаючи з paid_since."""
+    """Заявки, з якими зіставляються платежі 1С: «До оплати» й оплачені починаючи з paid_since (None — лише
+    «До оплати»)."""
     return _store().payment_candidate_ids(paid_since)
 
 

@@ -13,6 +13,7 @@ import logging
 import os
 import threading
 import time
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -557,52 +558,71 @@ def _drop_removed_orders(docs, cands):
     return back
 
 
-def run_matching():
-    """Зіставити неприв'язані платежі з заявками; для «авто»/«обидва» — «Оплачено». Повертає підсумок."""
+@contextmanager
+def _step(steps, name):
+    """Етап обробки звірки — у розбивку часу (sync → took["steps"]); той самий етап кілька разів — сумується."""
+    t0 = time.monotonic()
+    try:
+        yield
+    finally:
+        steps[name] = steps.get(name, 0.0) + time.monotonic() - t0
+
+
+def run_matching(steps=None):
+    """Зіставити неприв'язані платежі з заявками; для «авто»/«обидва» — «Оплачено». Повертає підсумок.
+    steps — {етап: секунд}: куди пішов час (журнал роботи)."""
+    steps = {} if steps is None else steps
     s, today, start = store(), clock.today(), since()
     window = max(start, today - timedelta(days=MATCH_WINDOW_DAYS))
-    docs = documents(s.lines_since(window))
-    links = s.all_links()
-    unpaid = _drop_removed(s, docs, links)
+    with _step(steps, "платежі з копії"):
+        docs = documents(s.lines_since(window))
+        links = s.all_links()
+        unpaid = _drop_removed(s, docs, links)
     taken = {rid for v in links.values() for rid in v}
-    # Оплачені — лише ті, що могли бути оплачені платежами вікна (а не всі з «Звіряти платежі з»: їх щодня більше)
-    candidate_ids = db.payment_candidate_ids(window - timedelta(days=10))
-    cands = {i: r for i, r in db.get_many([i for i in candidate_ids if i not in taken]).items()}
-    unpaid += _drop_removed_orders(docs, cands)
     paid = []
-    # Платіж уже прив'язали (напр. у режимі «Вручну»), а тепер для бухгалтера заявки — «Автоматично» / «Обидва»
-    active_links = {rid: g for g, v in links.items() if docs.get(g, {}).get("active") for rid in v}
-    for rid, req in db.get_many([i for i in candidate_ids if i in active_links]).items():
-        if req["status"] == "to_pay" and auto_pay(req) and not counterparties.is_pending(req.get("counterparty_id")):
-            if _pay(rid, docs[active_links[rid]]):
-                paid.append(req["number"])
-    wanted = {n for d in docs.values() if d["active"] and d["guid"] not in links for n in payment_match.numbers_in(d["purpose"])}
-    found = db.ids_by_numbers(wanted)
-    full = db.get_many([i for i in found.values() if i not in cands])
-    by_number = {n: cands.get(i) or full.get(i) for n, i in found.items() if (cands.get(i) or full.get(i))}
-    ctx = _context()
-    issues, linked = {}, 0
-    for doc in sorted(docs.values(), key=lambda d: (d["date"] or date.min, d["guid"])):
-        if doc["guid"] in links or not doc["active"]:
-            continue
-        res = payment_match.match(doc, cands, by_number, ctx)
-        if res.get("issue"):
-            issues[doc["guid"]] = (res["issue"], res.get("detail") or "")
-            continue
-        if not res["requests"]:
-            continue
-        linked += 1
-        for rid in res["requests"]:
-            s.add_link(doc["guid"], rid, res["match"], wf.PAYMENT_USER["name"])
-            req = cands.pop(rid)
+    with _step(steps, "заявки-кандидати"):
+        # Оплачені — лише ті, що могли бути оплачені платежами вікна (а не всі з «Звіряти платежі з»: їх щодня більше)
+        candidate_ids = db.payment_candidate_ids(window - timedelta(days=10))
+        cands = {i: r for i, r in db.get_many([i for i in candidate_ids if i not in taken]).items()}
+        unpaid += _drop_removed_orders(docs, cands)
+        # Платіж уже прив'язали (напр. у режимі «Вручну»), а тепер для бухгалтера заявки — «Автоматично» / «Обидва».
+        # Завантажуються лише такі заявки «До оплати» (а не всі прив'язані оплачені — їх сотні)
+        active_links = {rid: g for g, v in links.items() if docs.get(g, {}).get("active") for rid in v}
+        to_pay = set(db.payment_candidate_ids(None))
+        for rid, req in db.get_many([i for i in active_links if i in to_pay]).items():
             if req["status"] == "to_pay" and auto_pay(req) and not counterparties.is_pending(req.get("counterparty_id")):
-                if _pay(rid, doc):
+                if _pay(rid, docs[active_links[rid]]):
                     paid.append(req["number"])
-    s.replace_issues(issues)
-    links, ok, item_deps = s.all_links(), exclusions(), item_departments()
-    recent = today - timedelta(days=REPORT_DAYS)
-    unlinked = sum(1 for d in docs.values() if d["active"] and d["date"] and d["date"] >= recent and d["guid"] not in links
-                   and d["guid"] not in issues and not allowed_reason(d, ok, item_deps))
+        wanted = {n for d in docs.values() if d["active"] and d["guid"] not in links
+                  for n in payment_match.numbers_in(d["purpose"])}
+        found = db.ids_by_numbers(wanted)
+        full = db.get_many([i for i in found.values() if i not in cands])
+        by_number = {n: cands.get(i) or full.get(i) for n, i in found.items() if (cands.get(i) or full.get(i))}
+    issues, linked = {}, 0
+    with _step(steps, "пошук заявок для платежів"):
+        ctx, index = _context(), payment_match.by_amount(cands)
+        for doc in sorted(docs.values(), key=lambda d: (d["date"] or date.min, d["guid"])):
+            if doc["guid"] in links or not doc["active"]:
+                continue
+            res = payment_match.match(doc, cands, by_number, ctx, index)
+            if res.get("issue"):
+                issues[doc["guid"]] = (res["issue"], res.get("detail") or "")
+                continue
+            if not res["requests"]:
+                continue
+            linked += 1
+            for rid in res["requests"]:
+                s.add_link(doc["guid"], rid, res["match"], wf.PAYMENT_USER["name"])
+                req = cands.pop(rid)
+                if req["status"] == "to_pay" and auto_pay(req) and not counterparties.is_pending(req.get("counterparty_id")):
+                    if _pay(rid, doc):
+                        paid.append(req["number"])
+    with _step(steps, "розбіжності й підсумок"):
+        s.replace_issues(issues)
+        links, ok, item_deps = s.all_links(), exclusions(), item_departments()
+        recent = today - timedelta(days=REPORT_DAYS)
+        unlinked = sum(1 for d in docs.values() if d["active"] and d["date"] and d["date"] >= recent
+                       and d["guid"] not in links and d["guid"] not in issues and not allowed_reason(d, ok, item_deps))
     return {"linked": linked, "paid": paid, "unpaid": unpaid, "issues": len(issues), "unlinked": unlinked}
 
 
@@ -676,7 +696,8 @@ def _sync(check_keys, timings):
         if not state.get("loaded"):
             for a, b in _months(start, now.date()):
                 lines = [ln for ln in (parse(r) for r in _fetch({"kind": "month", "start": a, "end": b})) if ln]
-                s.replace_docs(lines)
+                with _step(steps, "запис копії"):
+                    s.replace_docs(lines)
                 loaded += len(lines)
                 state["rv"] = max([state.get("rv") or 0] + [ln["row_version"] for ln in lines])
             state["loaded"] = True
@@ -684,7 +705,8 @@ def _sync(check_keys, timings):
             while True:
                 rows = _fetch({"kind": "changes", "rv": state.get("rv") or 0, "since": start})
                 lines = [ln for ln in (parse(r) for r in rows) if ln]
-                s.replace_docs(lines)
+                with _step(steps, "запис копії"):
+                    s.replace_docs(lines)
                 loaded += len(lines)
                 state["rv"] = max([state.get("rv") or 0] + [ln["row_version"] for ln in lines])
                 if len(rows) < PAGE:
@@ -695,14 +717,13 @@ def _sync(check_keys, timings):
         window = max(start, now.date() - timedelta(days=KEYS_WINDOW_DAYS if full else KEYS_RECENT_DAYS))
         present = {(str(r.get("PaymentGUID") or "").strip().upper(), int(r.get("LineNo") or 1))
                    for r in _fetch({"kind": "keys", "since": window})}
-        gone = s.keys_since(window) - present
-        s.mark_removed(gone)
+        with _step(steps, "запис копії"):
+            gone = s.keys_since(window) - present
+            s.mark_removed(gone)
         state.update(removed_last=len(gone))
         if full:
             state.update(keys_at=now.isoformat())
-        m0 = time.monotonic()
-        result = run_matching()
-        steps["зіставлення із заявками"] = time.monotonic() - m0
+        result = run_matching(steps)
         state.update(synced_at=now.isoformat(), error=None, loaded_last=loaded, rows=s.count(),
                      linked_last=result["linked"], paid_last=result["paid"][-20:], unpaid_last=result["unpaid"][-10:],
                      issues=result["issues"], unlinked=result["unlinked"])

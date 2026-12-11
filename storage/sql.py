@@ -365,7 +365,10 @@ def ids_by_numbers(numbers):
 
 
 def payment_candidate_ids(paid_since):
-    """Заявки «До оплати» й оплачені з дати paid_since — кандидати на зіставлення з платежами 1С."""
+    """Заявки «До оплати» й оплачені з дати paid_since — кандидати на зіставлення з платежами 1С (None — лише
+    «До оплати»)."""
+    if paid_since is None:
+        return _ids(R.c.status == "to_pay")
     return _ids(sa.or_(R.c.status == "to_pay",
                        sa.and_(R.c.status == "paid", R.c.paid_at >= datetime.combine(paid_since, time.min))))
 

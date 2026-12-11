@@ -79,9 +79,37 @@ def _by_number(doc, numbers, by_number, cands, ctx):
     return {"issue": None, "match": "number", "requests": [r["id"] for r in reqs]}
 
 
-def _by_attributes(doc, cands, ctx):
-    found = []
+def _amount_key(value):
+    try:
+        return Decimal(value).quantize(CENT)
+    except (ArithmeticError, TypeError, ValueError):
+        return None
+
+
+def by_amount(cands):
+    """{(валюта, сума до копійки): [заявки]} — заявки-кандидати за сумою: платіж порівнюється лише із заявками своєї
+    валюти й суми, а не з усіма (платежів без заявок за 120 днів — тисячі, кандидатів — сотні; звірка щогодини)."""
+    index = {}
     for r in cands.values():
+        key = _amount_key(r.get("amount")) if r.get("amount") is not None else None
+        if key is not None:
+            index.setdefault((r.get("currency"), key), []).append(r)
+    return index
+
+
+def _same_amount_cands(doc, cands, index):
+    """Кандидати тієї самої валюти, сума яких відрізняється менше ніж на копійку (_same_amount): сума заявки,
+    округлена до копійки, — сума платежу ± копійка. Прив'язані за цей прохід (уже не в cands) — пропускаються."""
+    amount = _amount_key(doc["amount"]) if doc.get("amount") is not None else None
+    if amount is None:
+        return []
+    return [r for key in (amount - CENT, amount, amount + CENT) for r in index.get((doc["currency"], key), ())
+            if r["id"] in cands]
+
+
+def _by_attributes(doc, cands, ctx, index=None):
+    found = []
+    for r in (cands.values() if index is None else _same_amount_cands(doc, cands, index)):
         if r.get("currency") != doc["currency"] or not _same_amount(r.get("amount"), doc["amount"]):
             continue
         if not (_counterparty_ok(doc, r, ctx) or (doc["kind"] == "Cash" and _recipient_is_author(doc, r, ctx))):
@@ -98,15 +126,16 @@ def _by_attributes(doc, cands, ctx):
     return {"issue": None, "match": None, "requests": []}
 
 
-def match(doc, cands, by_number, ctx):
+def match(doc, cands, by_number, ctx, index=None):
     """Зіставити документ платежу з заявками.
 
     doc — {"kind", "date", "amount", "currency", "counterparties", "payment_type", "recipient", "purpose"};
     cands — {id: заявка}: «До оплати» й оплачені без платежу (ще не прив'язані до інших платежів);
     by_number — {номер: заявка} для номерів із призначення (будь-який статус);
-    ctx — функції: edrpou(cp_id), employee_email(guid), pending(cp_id), submitted(req) -> date, paid_on(req) -> date.
+    ctx — функції: edrpou(cp_id), employee_email(guid), pending(cp_id), submitted(req) -> date, paid_on(req) -> date;
+    index — by_amount(cands), коли платежів багато (без нього — перебір усіх кандидатів, результат той самий).
     Повертає {"issue": код або None, "detail", "match": "number" / "auto" / None, "requests": [id]}."""
     numbers = numbers_in(doc.get("purpose"))
     if numbers:
         return _by_number(doc, numbers, by_number, cands, ctx)
-    return _by_attributes(doc, cands, ctx)
+    return _by_attributes(doc, cands, ctx, index)

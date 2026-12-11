@@ -80,7 +80,7 @@ def payment_candidate_ids(paid_since):
     def ok(r):
         if r["status"] == "to_pay":
             return True
-        paid = wf.paid_entry(r) if r["status"] == "paid" else None
+        paid = wf.paid_entry(r) if r["status"] == "paid" and paid_since is not None else None
         return bool(paid and paid["at"].date() >= paid_since)
     return _ids_where(ok)
 
@@ -91,7 +91,7 @@ def budget_requests(paid_since):
     def ok(r):
         if r["status"] in derive.ACTIVE_STATUSES:
             return True
-        paid = wf.paid_entry(r) if r["status"] == "paid" else None
+        paid = wf.paid_entry(r) if r["status"] == "paid" and paid_since is not None else None
         return bool(paid and paid["at"].date() >= paid_since)
     with _lock:
         return [deepcopy(r) for r in _REQUESTS.values() if ok(r)]
