@@ -1,5 +1,9 @@
 {# Матеріальні активи заявки (assets.py): за статтею з активами ініціатор перелічує, що купує. Частина блоку «Скільки і коли»
    (під сумою) для всіх дизайнів; блок видно, коли вибрана стаття — з активами (static/request-assets.js перемикає без перезавантаження). #}
+{% macro receipt_list() %}{% for rc in asset_receipts %}
+  <p class="as-receipt muted">{{ rc.at | d }} · {{ rc.by_name }}: у реєстр — {{ rc.units }} од.{% if rc.skipped %}, дешевші за поріг — {{ rc.skipped }} од.{% endif %}{% if rc.closed %} · решта не надійде{% endif %}{% if rc.note %} · {{ rc.note }}{% endif %}
+    {% if asset_can_cancel %}<a class="as-receipt-cancel" href="{{ url_for('assets.cancel_receipt', request_id=req.id, key=rc.key) }}">Скасувати надходження</a>{% endif %}</p>
+  {% endfor %}{% endmacro %}
 {% if assets_on and (editable or asset_lines or asset_receipts or req.assets_none) %}
 {% if editable %}
 <div class="assets-block {{ 'invalid' if errors.assets }}" id="assets-block" data-codes="{{ asset_codes | tojson | forceescape }}"
@@ -30,6 +34,7 @@
   <label class="assets-none"><input type="checkbox" name="assets_none" value="1" id="assets-none" {{ 'checked' if req.assets_none and not asset_lines }}>
     Активів дорожче {{ asset_min }} за одиницю в заявці немає (лише витрати)</label>
   <span class="field-hint">{{ asset_threshold }}.</span>
+  {{ receipt_list() }}
   {% if errors.assets %}<span class="err">{{ errors.assets }}</span>{% endif %}
 </div>
 <script src="{{ url_for('static', filename='request-assets.js') }}" defer></script>
@@ -41,11 +46,10 @@
     {% endif %}</div>
   {% if asset_rows %}
   <ul class="as-lines">{% for ln in asset_rows %}<li>{{ ln.name }} — {{ ln.qty }} × {{ ln.price | money }} {{ req.currency }}
-    {% if asset_receipts %}<span class="muted">· надійшло {{ ln.received }} з {{ ln.qty }}</span>{% endif %}</li>{% endfor %}</ul>
+    {% if asset_receipts %}<span class="muted">· надійшло {{ ln.received }} з {{ ln.qty }}</span>{% endif %}
+    {% if ln.below %}<span class="muted">· дешевше {{ asset_min }} за од. — лише витрати, у реєстр не вноситься</span>{% endif %}</li>{% endfor %}</ul>
   {% elif req.assets_none %}<p class="muted">Ініціатор зазначив: активів від порогу в заявці немає.</p>{% endif %}
-  {% for rc in asset_receipts %}
-  <p class="as-receipt muted">{{ rc.at | d }} · {{ rc.by_name }}: у реєстр — {{ rc.units }} од.{% if rc.skipped %}, дешевші за поріг — {{ rc.skipped }} од.{% endif %}{% if rc.closed %} · решта не надійде{% endif %}{% if rc.note %} · {{ rc.note }}{% endif %}</p>
-  {% endfor %}
+  {{ receipt_list() }}
   {% if asset_can_receive %}<a href="{{ url_for('assets.receive', request_id=req.id) }}" class="btn btn-primary btn-sm">Підтвердити надходження</a>{% endif %}
 </div>
 {% endif %}

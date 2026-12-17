@@ -16,6 +16,7 @@ import clock
 import departments
 import employees
 import expense_items
+import notifications
 import request_numbers
 import storage as db
 import workflow as wf
@@ -250,6 +251,49 @@ def receive(request_id, *, context):
         dept_name=departments.get_name, item_name=_item_name, CATEGORIES=assets.CATEGORIES, amoney=assets.money,
         threshold_text=assets.threshold_text(), can_view_request=wf.can_view(req, g.roles, g.user["email"]),
         reqno=request_numbers.label)
+
+
+@bp.route("/assets/receive/<int:request_id>/cancel/<key>", methods=["GET", "POST"])
+@login_required
+@requires_section("assets")
+def cancel_receipt(request_id, key, *, context):
+    """Скасувати помилково підтверджене надходження (лише адміністратор): його активи видаляються з реєстру (історія
+    лишається), а заявка знову чекає підтвердження — і на них, і на дешевше за поріг."""
+    if "admin" not in g.roles:
+        abort(403)
+    req = db.get_request(request_id)
+    if not req:
+        abort(404)
+    back = url_for("requests.request_card", request_id=request_id)
+    rc = assets.find_receipt(req, key)
+    if not rc:
+        flash("Цього надходження вже немає — можливо, його щойно скасували", "error")
+        return redirect(back)
+    rows, f, errors = assets.receipt_assets(req, rc), request.form, {}
+    if request.method == "POST":
+        reason = (f.get("comment") or "").strip()[:500]
+        if not reason:
+            errors["comment"] = "Вкажіть причину — її буде видно в історії заявки"
+        if not f.get("confirm"):
+            errors["confirm"] = "Підтвердьте скасування"
+        if not errors:
+            # Спершу заявка (її могли щойно змінити — тоді нічого не видаляємо), далі реєстр
+            assets.drop_receipt(req, rc, g.user, reason, rows)
+            db.save_request(req)
+            if rows:
+                assets.delete(rows, g.user, f"скасовано надходження за заявкою № {request_numbers.label(req['number'])}: {reason}")
+            if req["status"] == "paid":
+                notifications.send_assets_expected(req)
+            flash("Надходження скасовано" + (f", з реєстру прибрано {len(rows)} од." if rows else ".")
+                  + (" Заявка знову чекає підтвердження надходження" if assets.state(req) == "expected" else ""), "success")
+            return redirect(back)
+        flash("Перевірте виділені поля", "error")
+    for a in rows:
+        a["cost_now"] = assets.current_in(a)
+    below = [ln for ln in rc.get("lines") or [] if ln.get("price") is not None
+             and assets.unit_category(ln["price"], req.get("currency") or assets.currency()) == "below"]
+    return render_template("asset_receipt_cancel.html", req=req, rc=rc, rows=rows, below=below, f=f, errors=errors,
+                           back=back, **_common())
 
 
 @bp.route("/assets/new", methods=["GET", "POST"])

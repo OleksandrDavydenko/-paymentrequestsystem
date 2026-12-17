@@ -17,6 +17,7 @@
 import re
 import threading
 import uuid
+from datetime import datetime, timedelta
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation
 
@@ -604,7 +605,7 @@ def receive(req, lines, user, note="", close=False):
     у резерв). Одиниці дешевші за нижній поріг у реєстр не потрапляють. close — решта не надійде: заявка більше не
     чекає. Запис у req["asset_receipts"] і в історії (зберігає заявку той, хто викликає). Повертає (створено, пропущено)."""
     cur = req.get("currency") or currency()
-    created, skipped = 0, 0
+    created, skipped, unit_ids = 0, 0, []
     assigned = {}
     for ln in lines:
         if not ln["qty"]:
@@ -623,11 +624,13 @@ def receive(req, lines, user, note="", close=False):
                                            f"Заявка № {req.get('number') or req['id']}"
                                            + ("" if dept else " · у резерв")))
             created += part["qty"]
+            unit_ids.extend(ids)
             if dept and (emp or {}).get("email"):
                 assigned.setdefault(emp["email"], []).extend(
                     {"id": i, "name": ln["name"], "department": dept} for i in ids)
     accepted = sum(ln["qty"] or 0 for ln in lines)
     req.setdefault("asset_receipts", []).append({
+        "id": uuid.uuid4().hex[:8], "asset_ids": unit_ids,  # щоб надходження можна було скасувати
         "at": clock.now(), "by": user["email"], "by_name": user.get("name") or user["email"], "units": created,
         "skipped": skipped, "note": note or "", "closed": bool(close),
         "lines": [{"id": ln["id"], "name": ln["name"], "qty": ln["qty"] or 0, "price": ln["price"]}
@@ -644,6 +647,53 @@ def receive(req, lines, user, note="", close=False):
     wf.add_history(req, "assets_received", user, "", summary, req["status"], req["status"])
     _notify_assigned(assigned, user, "надходження за заявкою")
     return created, skipped
+
+
+def receipt_key(rc, index):
+    """Ключ надходження для посилання «Скасувати»: id або (записи до появи id) «r<номер>» за порядком."""
+    return rc.get("id") or f"r{index}"
+
+
+def find_receipt(req, key):
+    return next((rc for i, rc in enumerate(receipts(req)) if receipt_key(rc, i) == key), None)
+
+
+def _as_dt(value):
+    return datetime.fromisoformat(value) if isinstance(value, str) else value
+
+
+def receipt_assets(req, rc):
+    """Одиниці реєстру, створені цим надходженням (без уже видалених). У старих записах id одиниць немає: це одиниці
+    заявки, внесені перед цим надходженням і після попереднього."""
+    rows = [a for a in store().all(request_id=req["id"]) if a["status"] != "deleted"]
+    if rc.get("asset_ids") is not None:
+        return [a for a in rows if a["id"] in set(rc["asset_ids"])]
+    known = {i for x in receipts(req) for i in x.get("asset_ids") or ()}
+    rows = [a for a in rows if a["id"] not in known]
+    old = [x for x in receipts(req) if x.get("asset_ids") is None]
+    if len(old) == 1:
+        return rows
+    ends = sorted(_as_dt(x["at"]) for x in old)
+    end = _as_dt(rc["at"])
+    slack = timedelta(seconds=1)  # база округлює час
+    return [a for a in rows if next((e for e in ends if a["received_at"] <= e + slack), ends[-1]) == end]
+
+
+def drop_receipt(req, rc, user, reason, units):
+    """Скасувати надходження в заявці (адміністратор; підтвердили помилково): усе з нього — і дешевше за поріг —
+    знову чекає надходження, «решта не надійде» знімається. units — одиниці реєстру (receipt_assets); їх видаляє
+    delete після збереження заявки."""
+    if req.get("assets_received") and rc.get("at") == req["assets_received"].get("at"):
+        req.pop("assets_received")
+    else:
+        req["asset_receipts"].remove(rc)
+    req.pop("assets_closed", None)
+    summary = f"надходження від {_as_dt(rc['at']):%d.%m.%Y} ({rc.get('by_name') or ''}) скасовано"
+    if units:
+        summary += "; з реєстру прибрано " + ", ".join(inv_label(a["id"]) for a in units[:20])
+        if len(units) > 20:
+            summary += f" і ще {len(units) - 20}"
+    wf.add_history(req, "assets_cancelled", user, "admin", f"{summary}. {reason}", req["status"], req["status"])
 
 
 def _notify_assigned(assigned, user, how):

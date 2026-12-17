@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %}Скасувати надходження · № {{ reqno(req.number) }}{% endblock %}
+
+{% block content %}
+<form method="post" class="card assets-page as-op" novalidate><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="toolbar"><h1 style="margin:0">Скасувати надходження</h1>
+    <span class="muted">заявка <a href="{{ back }}">№ {{ reqno(req.number) }}</a> · {{ rc.at | d }} · {{ rc.by_name }}</span></div>
+  <p class="muted as-hint">Якщо надходження підтвердили помилково. Усе з нього знову чекатиме підтвердження, а перелік у заявці
+    можна буде зменшити. Якщо актив справді надійшов, а потім вибув, — не скасовуйте, а спишіть його в реєстрі.</p>
+  {% if rows %}
+  <p class="as-op-lead"><strong>Буде видалено з реєстру: {{ rows | length }} од.</strong> <span class="muted">Історія лишиться (фільтр «Видалені»).</span></p>
+  <div class="table-wrap">
+  <table class="stack as-op-list">
+    <thead><tr><th>№</th><th>Найменування</th><th>Де зараз</th><th>Працівник</th><th class="num">Поточна, {{ cur }}</th></tr></thead>
+    <tbody>
+      {% for a in rows %}
+      <tr>
+        <td data-label="№">{{ inv(a.id) }}</td>
+        <td data-label="Найменування">{{ a.name }}{% if a.status not in ('in_use', 'reserve') %} <span class="badge {{ STATUS_COLORS[a.status] }}">{{ STATUSES[a.status] }}</span>{% endif %}</td>
+        <td data-label="Де зараз">{{ dept_name(a.department) if a.department else ('у резерві' if a.status == 'reserve' else '—') }}</td>
+        <td data-label="Працівник">{{ a.employee_name or '—' }}</td>
+        <td data-label="Поточна" class="num">{{ amoney(a.cost_now) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="muted">У реєстрі активів із цього надходження немає — з реєстру нічого не зникне.</p>{% endif %}
+  {% if below %}
+  <p class="muted">Дешевші за поріг у реєстр не потрапляли, але теж знову чекатимуть надходження:
+    {% for ln in below %}{{ ln.name }} — {{ ln.qty }} шт.{{ ', ' if not loop.last }}{% endfor %}.</p>
+  {% endif %}
+  <div class="form-grid as-op-fields">
+    <div class="field full"><label for="rc-comment" class="req">Причина</label>
+      <input type="text" id="rc-comment" name="comment" maxlength="500" value="{{ f.comment or '' }}" class="{{ 'invalid' if errors.comment }}"
+             placeholder="Напр.: підтвердили помилково, товар ще не привезли">
+      {% if errors.comment %}<span class="err">{{ errors.comment }}</span>{% endif %}</div>
+    <label class="field full as-confirm"><span></span><span><input type="checkbox" name="confirm" value="1"> Так, скасувати
+      надходження{% if rows %} й видалити {{ rows | length }} од. з реєстру{% endif %}{% if errors.confirm %} <span class="err">{{ errors.confirm }}</span>{% endif %}</span></label>
+  </div>
+  <div class="as-actions">
+    <a href="{{ back }}" class="btn">Назад</a>
+    <button type="submit" class="btn btn-danger">Скасувати надходження</button>
+  </div>
+</form>
+{% endblock %}

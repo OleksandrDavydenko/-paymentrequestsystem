@@ -1933,6 +1933,7 @@ html[data-theme="dark"][data-nav="side"] header nav { --nav-line: var(--line); }
 /* Активи: скільки з рядка вже надійшло (заявка), журнал надходжень (картка заявки) */
 .as-got { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .as-receipt { font-size: 13px; margin: 2px 0; }
+.as-receipt-cancel { margin-left: 6px; color: var(--bad-ink); white-space: nowrap; }
 /* Активи: надходження частинами з розподілом (asset_receive.html) і пошук працівника (employee-picker.js) */
 .rc-line { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
 .rc-line.rc-done { opacity: .65; }

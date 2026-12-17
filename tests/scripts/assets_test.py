@@ -414,6 +414,48 @@ check("deleted by admin: hidden from the register, kept with history", assets.ge
 login("it@ftpua.com")
 check("deleted asset: not visible to others", status(f"/assets/{l2}") == 404)
 
+# ---------- скасувати помилкове надходження (адміністратор)
+rcs = assets.receipts(db.get_request(pr["id"]))
+first, n_first = assets.receipt_key(rcs[0], 0), len(assets.receipt_assets(db.get_request(pr["id"]), rcs[0]))
+url = f"/assets/receive/{pr['id']}/cancel/{first}"
+login("it@ftpua.com")
+check("cancel receipt: only admin", c.get(url).status_code == 403 and c.post(url, data={"comment": "x", "confirm": "1"}
+      ).status_code == 403 and "/cancel/" not in page(f"/requests/{pr['id']}"))
+login("adm@ftpua.com")
+check("admin: link in the request card", url in page(f"/requests/{pr['id']}"))
+check("page lists the units that will go", n_first > 0 and f"Буде видалено з реєстру: {n_first} од." in page(url))
+html = c.post(url, data={"comment": ""}, follow_redirects=True).get_data(as_text=True)
+check("reason and tick are required", "Вкажіть причину" in html and "Підтвердьте скасування" in html
+      and len(assets.receipts(db.get_request(pr["id"]))) == len(rcs))
+live = lambda: {a["id"] for a in assets.list_assets(request_id=pr["id"]) if a["status"] != "deleted"}
+before, gone = live(), {a["id"] for a in assets.receipt_assets(db.get_request(pr["id"]), rcs[0])}
+left0 = sum(ln["left"] for ln in assets.remaining(db.get_request(pr["id"])))
+c.post(url, data={"comment": "помилилися", "confirm": "1"}, follow_redirects=True)
+now_ = db.get_request(pr["id"])
+check("cancelled: its units are deleted, the other receipt's stay", live() == before - gone and gone
+      and all(assets.events_of(i)[-1]["action"] == "deleted" for i in gone))
+check("the request waits for them again", assets.state(now_) == "expected" and len(assets.receipts(now_)) == len(rcs) - 1
+      and sum(ln["left"] for ln in assets.remaining(now_)) == left0 + sum(ln["qty"] for ln in rcs[0]["lines"])
+      and any(h["action"] == "assets_cancelled" and "помилилися" in h["comment"] for h in now_["history"]))
+check("second click: already cancelled", "вже немає" in c.get(url, follow_redirects=True).get_data(as_text=True))
+# старий запис (без id): заявка rid — дешевші за поріг теж знову чекають, «решта не надійде» знімається
+old_req = db.get_request(rid)
+for k in ("id", "asset_ids"):
+    old_req["asset_receipts"][0].pop(k)
+db.save_request(old_req)
+old_ids = {a["id"] for a in assets.receipt_assets(old_req, assets.receipts(old_req)[0])}
+check("old receipt without ids: units found by the request", old_ids == {a["id"] for a in assets.list_assets(request_id=rid)
+      if a["status"] != "deleted"} and old_ids)
+login("ini@ftpua.com")
+check("request card: a line below the threshold says it isn't registered", "лише витрати, у реєстр не вноситься" in
+      page(f"/requests/{rid}"))
+login("adm@ftpua.com")
+c.post(f"/assets/receive/{rid}/cancel/r0", data={"comment": "демо", "confirm": "1"}, follow_redirects=True)
+old_req = db.get_request(rid)
+check("old receipt cancelled: everything is expected again", assets.state(old_req) == "expected"
+      and not old_req.get("assets_closed") and all(ln["left"] == ln["qty"] for ln in assets.remaining(old_req))
+      and not [a for a in assets.list_assets(request_id=rid) if a["status"] != "deleted"])
+
 # ---------- вимкнути знову: усе зникає, дані лишаються
 login("adm@ftpua.com")
 c.post("/admin/settings", data={"tab": "assets", "asset_items_sent": "1", "assets_currency": "USD",

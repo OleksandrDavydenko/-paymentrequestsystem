@@ -418,8 +418,10 @@ def _render_card(req, existing, errors, user, roles, budget_items, contractor_li
         asset_codes=sorted(assets.items()) if assets.enabled() else [],
         asset_lines=req.get("assets") or [],
         asset_state=assets.state(req) if req.get("id") else None,
-        asset_receipts=assets.receipts(req),
-        asset_rows=assets.remaining(req),
+        asset_receipts=[{**rc, "key": assets.receipt_key(rc, i)} for i, rc in enumerate(assets.receipts(req))],
+        asset_can_cancel=bool(req.get("id")) and assets.enabled() and "admin" in roles,
+        asset_rows=[{**ln, "below": bool(ln.get("price")) and assets.unit_category(
+            ln["price"], req.get("currency") or assets.currency()) == "below"} for ln in assets.remaining(req)],
         asset_got=assets.received_by_line(req),
         asset_can_receive=bool(req.get("id")) and assets.state(req) == "expected"
         and assets.can_manage(req.get("expense_code"), user["email"], roles),

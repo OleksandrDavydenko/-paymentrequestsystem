@@ -134,5 +134,16 @@ c.post("/assets/op/move", data={"ids": l2, "department": dep, "employee": "EMP-O
 mails = flush()
 check("off: letter without the button", mails and "/assets/mine" not in mails[0][2])
 
+# ---------- адміністратор скасував надходження оплаченої заявки -> відповідальному знову лист
+paid = db.get_request(req["id"])
+paid["status"] = "paid"
+db.save_request(paid)
+login("adm@ftpua.com")
+key = assets.receipt_key(assets.receipts(paid)[0], 0)
+c.post(f"/assets/receive/{req['id']}/cancel/{key}", data={"comment": "помилка", "confirm": "1"}, follow_redirects=True)
+mails = [x for x in flush() if "надходження" in x[1]]
+check("receipt cancelled on a paid request -> the responsible is asked again", [x[0] for x in mails] == ["it@ftpua.com"]
+      and "Ноутбук Lenovo — 3 шт." in mails[0][2])
+
 print("ALL OK" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
