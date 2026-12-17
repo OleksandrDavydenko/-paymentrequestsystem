@@ -64,6 +64,7 @@
       <option value="not1c">Немає в 1С</option>
       <option value="acc-no1c">Бухгалтер без користувача 1С</option>
       <option value="sections">Має винятки доступу до розділів</option>
+      {% if assets_on %}<option value="assets">Відповідальний за активи</option>{% endif %}
       {% if tg_on %}<option value="notg">Без Telegram</option>{% endif %}
     </select>
     <span class="muted users-shown" id="users-shown"></span>
@@ -101,6 +102,7 @@
             {% for r in role_order if r in u.roles %}<span class="bchip {{ 'bchip-admin' if r == 'admin' else 'bchip-dep' }}">{{ ROLE_SHORT[r] }}</span>{% endfor %}
             {% if u.acc_mode == 'pay' and u.roles | select('in', ACCOUNTANT_ROLES) | list %}<span class="bchip bchip-none" title="Бухгалтер не погоджує заявки — лише «До оплати»">лише оплачує</span>{% endif %}
             {% for h in head_departments[u.id] %}<span class="bchip bchip-head">Керівник: {{ dept_name(h) }}</span>{% endfor %}
+            {% if asset_items[u.id] %}<span class="bchip bchip-head" title="{% for it in asset_items[u.id] %}{{ it.name or it.code }}{{ ', ' if not loop.last }}{% endfor %}">Відповідальний за активи: {{ asset_items[u.id] | length }}</span>{% endif %}
           </div>
         </td>
         <td data-label="Відділ" data-sort="{{ dept_name(dep) if dep else 'яяя' }}">{{ dept_name(dep) if dep else '' }}{% if not dep %}<span class="muted">не вказано</span>{% endif %}

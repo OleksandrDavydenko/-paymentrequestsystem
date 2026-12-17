@@ -821,6 +821,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 .uc-sec-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 .uc-sec-name { flex: 1 1 260px; }
 .uc-sec-row .uc-select { flex: 0 1 280px; }
+.uc-sec-items { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-top: 6px; font-size: 13px; }
+.uc-sec-warn { margin-top: 4px; font-size: 13px; color: var(--bad-ink); }
 
 /* Передача готівки підряднику */
 .handover-pending { border-left: 4px solid var(--warn); }
@@ -1898,6 +1900,13 @@ html[data-theme="dark"][data-nav="side"] header nav { --nav-line: var(--line); }
 .as-note-form { display: grid; gap: 6px; margin: 0 0 18px; }
 .as-note-form textarea { width: 100%; box-sizing: border-box; resize: vertical; }
 .as-note-text { white-space: pre-wrap; }
+.as-rename { margin: 0 0 14px; }
+.as-rename summary { display: inline-block; cursor: pointer; color: var(--primary); font-size: 13px; list-style: none; }
+.as-rename summary::-webkit-details-marker { display: none; }
+.as-rename form { display: grid; gap: 6px; margin-top: 8px; max-width: 640px; }
+.as-rename-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.as-rename-row input { flex: 1 1 260px; min-width: 0; }
+.as-rename-same { display: flex; gap: 6px; align-items: baseline; font-weight: 400; font-size: 13px; }
 
 /* «Інтеграція з 1С → Розклад синхронізацій» */
 .sync-table td { vertical-align: top; }

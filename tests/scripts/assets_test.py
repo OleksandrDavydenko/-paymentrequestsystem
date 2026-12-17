@@ -380,6 +380,29 @@ html = page(f"/assets/{l1}")
 check("cfo: sees the note, cannot edit", "S/N PF3X9" in html and 'name="note"' not in html
       and c.post(f"/assets/{l1}/note", data={"note": "x"}).status_code == 403)
 
+# ---------- назва активу: виправляє відповідальний, старе й нове — в історії
+login("it@ftpua.com")
+old, others = assets.get(l1)["name"], [a["id"] for a in assets.same_batch(assets.get(l1))]
+check("card: rename form; the other unit of the same receipt is offered", f'action="/assets/{l1}/name"' in
+      page(f"/assets/{l1}") and 'name="same"' in page(f"/assets/{l1}") and l2 in others)
+html = c.post(f"/assets/{l1}/name", data={"name": "  Ноутбук   Dell 5540 "}, follow_redirects=True).get_data(as_text=True)
+ev = assets.events_of(l1)[-1]
+check("renamed one unit: trimmed, in history, others untouched and mentioned", assets.get(l1)["name"] == "Ноутбук Dell 5540"
+      and ev["action"] == "renamed" and ev["comment"] == f"«{old}» → «Ноутбук Dell 5540»"
+      and assets.get(l2)["name"] == old and "зі старою назвою" in html and "Назву змінено" in html)
+n = len(assets.events_of(l1))
+c.post(f"/assets/{l1}/name", data={"name": "Ноутбук Dell 5540"})
+c.post(f"/assets/{l1}/name", data={"name": "   "})
+check("same or empty name -> nothing changes", len(assets.events_of(l1)) == n and assets.get(l1)["name"] == "Ноутбук Dell 5540")
+c.post(f"/assets/{l1}/name", data={"name": old})
+c.post(f"/assets/{l1}/name", data={"name": "Ноутбук HP 450", "same": "1"})
+check("with the tick: the whole receipt", all(assets.get(i)["name"] == "Ноутбук HP 450" for i in [l1, *others])
+      and assets.events_of(l2)[-1]["action"] == "renamed")
+c.post(f"/assets/{l1}/name", data={"name": old, "same": "1"})
+login("cfo@ftpua.com")
+check("cfo: no rename", f'/assets/{l1}/name' not in page(f"/assets/{l1}")
+      and c.post(f"/assets/{l1}/name", data={"name": "x"}).status_code == 403 and assets.get(l1)["name"] == old)
+
 # ---------- етап 2: видалення (адміністратор)
 login("adm@ftpua.com")
 html = c.post("/assets/op/delete", data={"ids": l2, "comment": "дубль"}, follow_redirects=True).get_data(as_text=True)

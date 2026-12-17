@@ -318,7 +318,29 @@ def card(asset_id, *, context):
         cost=assets.cost_in(a), cost_now=assets.current_in(a), OPS=assets.OPS,
         ops=[op for op in assets.OPS if assets.can_operate(a, op, g.user["email"], g.roles)],
         can_view_request=bool(req) and wf.can_view(req, g.roles, g.user["email"]),
-        can_note=assets.can_edit_note(a, g.user["email"], g.roles), NOTE_MAX=assets.NOTE_MAX, **_common())
+        can_note=assets.can_edit_note(a, g.user["email"], g.roles), NOTE_MAX=assets.NOTE_MAX, NAME_MAX=assets.NAME_MAX,
+        same_batch=assets.same_batch(a), **_common())
+
+
+@bp.route("/assets/<int:asset_id>/name", methods=["POST"])
+@login_required
+@requires_section("assets")
+def rename(asset_id, *, context):
+    """Виправити назву активу (запис в історії); з галочкою same — і в інших одиниць з тієї ж поставки."""
+    a = assets.get(asset_id)
+    if not _visible(a):
+        abort(404)
+    if not assets.can_edit_note(a, g.user["email"], g.roles):
+        abort(403)
+    if not (request.form.get("name") or "").strip():
+        flash("Вкажіть назву активу — порожньою вона бути не може", "error")
+        return redirect(url_for("assets.card", asset_id=asset_id))
+    others = assets.same_batch(a)
+    n = assets.rename([a] + (others if request.form.get("same") == "1" else []), request.form["name"], g.user)
+    if n:
+        flash("Назву змінено" + (f" у {n} од." if n > 1 else "")
+              + (f". Ще {len(others)} од. з тієї ж поставки — зі старою назвою" if others and n == 1 else ""), "success")
+    return redirect(url_for("assets.card", asset_id=asset_id))
 
 
 @bp.route("/assets/<int:asset_id>/note", methods=["POST"])

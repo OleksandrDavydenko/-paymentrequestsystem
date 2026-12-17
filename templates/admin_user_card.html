@@ -17,6 +17,7 @@
     <div class="uc-current">
       {% for r in person.roles | sort %}<span class="bchip bchip-dep">{{ ROLE_SHORT[r] }}</span>{% endfor %}
       {% for d in head_deps %}<span class="bchip bchip-head">Керівник: {{ dept_name(d) }}</span>{% endfor %}
+      {% if asset_items %}<a class="bchip bchip-head" href="#uc-assets">Відповідальний за активи</a>{% endif %}
     </div>
   </div>
   {% if is_external %}
@@ -28,7 +29,8 @@
   {% endif %}
   {% if is_new %}
   <div class="callout uc-new">
-    <strong>Новий користувач — поки без доступу до системи.</strong>
+    {% if asset_items %}<strong>Ролей немає — людина бачить лише розділ «Активи»</strong> (відповідальна за статті, пункт 6).
+    {% else %}<strong>Новий користувач — поки без доступу до системи.</strong>{% endif %}
     Оберіть ролі (пункт 1), за потреби відділ і статті бюджету, і натисніть «Зберегти» внизу.
     {% if person.email and person.name == person.email %}
     <label class="uc-name">Прізвище та ім'я
@@ -230,10 +232,20 @@
       «На погодження» й «До оплати» випливають з ролей, «Заявки відділу» — з пункту 3.</p>
     <input type="hidden" name="sections_sent" value="1">
     {% for s in section_rows %}
-    <div class="uc-sec-row">
-      <div class="uc-sec-name"><strong>{{ s.label }}</strong><div class="muted">{{ s.hint }}</div></div>
+    {# «Активи» відповідальному за статті відкриваються самі (web/auth.requires), а не за роллю #}
+    {% set by_items = asset_items if s.code == 'assets' else [] %}
+    <div class="uc-sec-row" {% if by_items %}id="uc-assets"{% endif %}>
+      <div class="uc-sec-name"><strong>{{ s.label }}</strong><div class="muted">{{ s.hint }}</div>
+        {% if by_items %}
+        <div class="uc-sec-items"><span class="badge green">Відповідальний за активи</span>
+          {% for it in by_items %}<span class="bchip bchip-dep" title="{{ it.code }}">{{ it.name or it.code }}</span>{% endfor %}
+          <a href="{{ url_for('admin.admin_settings', tab='assets') }}">змінити в налаштуваннях</a></div>
+        {% if s.override == false %}<div class="uc-sec-warn">Розділ заборонено — підтвердити надходження людина не зможе,
+          хоч і відповідає за статті.</div>{% endif %}
+        {% endif %}
+      </div>
       <select name="section_{{ s.code }}" class="uc-select" aria-label="Доступ: {{ s.label }}">
-        <option value="" {{ 'selected' if s.override is none }}>За роллю (зараз: {{ 'бачить' if s.by_role else 'не бачить' }})</option>
+        <option value="" {{ 'selected' if s.override is none }}>{% if by_items and not s.by_role %}За статтями (зараз: бачить){% else %}За роллю (зараз: {{ 'бачить' if s.by_role else 'не бачить' }}){% endif %}</option>
         <option value="1" {{ 'selected' if s.override == true }}>Дозволити</option>
         <option value="0" {{ 'selected' if s.override == false }}>Заборонити</option>
       </select>

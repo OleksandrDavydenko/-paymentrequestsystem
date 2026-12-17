@@ -16,6 +16,22 @@
     {% for op in ops %}<a href="{{ url_for('assets.operation', op=op, ids=a.id) }}" class="btn btn-sm {{ 'btn-danger' if op == 'delete' }}">{{ OPS[op] }}</a>{% endfor %}
   </div>
   {% endif %}
+  {% if can_note %}
+  <details class="as-rename">
+    <summary>✎ Виправити назву</summary>
+    <form method="post" action="{{ url_for('assets.rename', asset_id=a.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="as-rename-row">
+        <input type="text" name="name" value="{{ a.name }}" maxlength="{{ NAME_MAX }}" required autocomplete="off" aria-label="Назва активу">
+        <button type="submit" class="btn btn-sm btn-primary">Зберегти назву</button></div>
+      {% if same_batch %}
+      <label class="as-rename-same"><input type="checkbox" name="same" value="1">
+        <span>Також в інших одиниць з тією самою назвою з цієї поставки: {{ same_batch | length }}
+          <span class="muted">({% for s in same_batch[:5] %}{{ inv(s.id) }}{{ ', ' if not loop.last }}{% endfor %}{{ '…' if same_batch | length > 5 }})</span></span></label>
+      {% endif %}
+      <div class="muted as-sub">Стара назва лишиться в історії активу{% if req %}, а в заявці назва не зміниться{% endif %}.</div>
+    </form>
+  </details>
+  {% endif %}
   <dl class="as-facts">
     <dt>Стаття</dt><dd><span class="exp-code-chip">{{ a.expense_code }}</span> {{ item_name(a.expense_code) }}</dd>
     <dt>Первісна вартість</dt><dd>{{ amoney(a.unit_cost) }} {{ a.currency }}{% if a.currency != cur and cost is not none %}

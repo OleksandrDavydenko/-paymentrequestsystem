@@ -100,4 +100,36 @@ user_roles.set_section_overrides("guest@ftpua.com", {"reconcile": True}, "t")
 login("guest@ftpua.com")
 check("no roles, only a report: home goes there", (c.get("/").headers.get("Location") or "").endswith("/payments/reconcile")
       and status("/payments/reconcile") == 200 and status("/admin/users") == 403)
+
+# ---------- відповідальний за статті з активами: картка й список показують це самі, без окремого дозволу
+import app_settings, expense_items
+login("adm@ftpua.com")
+it = expense_items.get_items()[0]
+app_settings.set("assets_enabled", True, "t")
+html = page("/admin/users/ini@ftpua.com")
+check("card: not responsible yet", 'name="section_assets"' in html and 'id="uc-assets"' not in html)
+check("users list: no responsible mark yet", "Відповідальний за активи:" not in page("/admin/users"))
+app_settings.set("asset_items", {it["code"]: ["ini@ftpua.com", "new@ftpua.com", "cfo@ftpua.com"]}, "t")
+html = page("/admin/users/ini@ftpua.com")
+block = html.split('id="uc-assets"')[1].split("</select>")[0] if 'id="uc-assets"' in html else ""
+check("card: responsible mark, the item and the real access", "Відповідальний за активи" in block and it["name"] in block
+      and "За статтями (зараз: бачить)" in block and "Розділ заборонено" not in block)
+users = page("/admin/users")
+check("users list: mark and filter", "Відповідальний за активи: 1" in users
+      and re.search(r'data-flags="[^"]*\bassets\b', users))
+check("cfo is responsible too: default stays by role", "За роллю (зараз: бачить)" in
+      page("/admin/users/cfo@ftpua.com").split('id="uc-assets"')[1].split("</select>")[0])
+check("no roles but responsible: the card does not say 'no access'", "бачить лише розділ «Активи»" in
+      page("/admin/users/new@ftpua.com"))
+html = card("ini@ftpua.com", ["initiator"], assets="")
+check("saving the card stores no exception", user_roles.section_overrides("ini@ftpua.com") == {})
+login("ini@ftpua.com")
+check("the section is open", "Активи" in nav(page("/")) and status("/assets") == 200)
+html = card("ini@ftpua.com", ["initiator"], assets="0")
+check("denied: the card warns", "Розділ заборонено" in html)
+login("ini@ftpua.com")
+check("denied: closed", status("/assets") == 403)
+login("adm@ftpua.com")
+app_settings.set("assets_enabled", False, "t")
+check("assets off: no mark", "Відповідальний за активи" not in page("/admin/users") + page("/admin/users/ini@ftpua.com"))
 print("ALL OK" if ok else "SOME FAILED")

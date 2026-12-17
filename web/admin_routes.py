@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 from flask import Blueprint, current_app, flash, g, redirect, render_template, request, url_for
 
 import app_settings
+import assets
 import budget_access
 import cfo_rules
 import clock
@@ -193,6 +194,12 @@ def _login_roles(person):
     return roles
 
 
+def _asset_items(email):
+    """Статті з активами, за які людина відповідає («Налаштування → Активи»): [{code, name}] за кодом. Розділ «Активи»
+    їй відкривається сам (web/auth.requires) — у картці й списку користувачів це показуємо, а не зберігаємо."""
+    return [{"code": c, "name": expense_items.get_name(c) or ""} for c in sorted(assets.items_of(email))]
+
+
 def _onec_links(users):
     """{id: користувач 1С} бухгалтерів, яких 1С зв'язує з користувачем 1С (payment_types.onec_link)."""
     return {uid: onec for uid, u in users.items() if u["roles"] & wf.ACCOUNTANT_ROLES and u["email"]
@@ -213,6 +220,7 @@ def _user_filters(users, tg_on, links):
             ("not1c", not (u["email"] and employees.by_email(u["email"]))),
             ("acc-no1c", bool(u["roles"] & wf.ACCOUNTANT_ROLES) and uid not in links),
             ("sections", bool(u.get("sections"))),
+            ("assets", bool(assets.items_of(u["email"]))),
             ("notg", tg_on and not telegram_notify.is_linked(user_prefs.telegram_lookup(u["email"])))) if on]
         out[uid] = {"roles": " ".join(sorted(u["roles"]) + (["dept_head"] if org_structure.head_departments(uid) else []))
                     or "none",
@@ -251,6 +259,8 @@ def admin_users(*, context):
         tg_overrides=user_prefs.telegram_overrides(),
         tg_linked=lambda e: telegram_notify.is_linked(user_prefs.telegram_lookup(e)),
         describe_sections=sections.describe,
+        assets_on=assets.enabled(),
+        asset_items={uid: _asset_items(u["email"]) for uid, u in users.items()},
         budgets={uid: user_budget.get(uid) for uid in users},
         budget_summary=user_budget.summary,
         google_domain=(google_login.allowed_domains() or [None])[0],
@@ -495,6 +505,8 @@ def admin_user_card(user_id, *, context):
         section_rows=[{"code": c, "label": s.label, "hint": s.hint, "override": overrides.get(c),
                        "by_role": sections.by_role(c, _login_roles(person))} for c, s in sections.SECTIONS.items()
                       if sections.is_on(c) and c not in CARD_OWN_BLOCK],
+        # відповідальний за статті з активами — розділ «Активи» видно без окремого дозволу
+        asset_items=_asset_items(person["email"]),
         onec_types=[t["name"] for t in payment_types.types_for_user(onec["user"]["guid"])] if onec["user"] else [],
         onec_employee=employees.by_email(person["email"]) if person["email"] else None,
         request_deps=org_structure.request_departments_of(user_id),
@@ -626,7 +638,7 @@ def _save_user_card(person):
     if changes:
         flash(f"{name}: " + "; ".join(changes) + ".", "success")
         if (current and not wanted and not sections.effective(wanted, user_roles.section_overrides(uid))
-                and not budget_access.opens_tab(uid)):
+                and not budget_access.opens_tab(uid) and not assets.items_of(email)):
             flash(f"{name} більше не має жодної ролі — доступу до системи немає.", "success")
     else:
         flash("Змін немає", "success")

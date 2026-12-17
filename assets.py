@@ -41,7 +41,7 @@ ACTIVE = ("in_use", "reserve", "missing")
 EVENTS = {"received": "Надходження із заявки", "manual": "Додано вручну", "moved": "Переміщення",
           "revalued": "Переоцінка", "written_off": "Списання", "inv_found": "Інвентаризація: є в наявності",
           "inv_missing": "Інвентаризація: не знайдено", "deleted": "Видалено адміністратором",
-          "note": "Примітку змінено"}
+          "note": "Примітку змінено", "renamed": "Назву змінено"}
 MANUAL_MODES = {"responsible": "Відповідальні за статтями й адміністратор",
                 "admin": "Лише адміністратор",
                 "off": "Заборонено: активи потрапляють у реєстр лише із заявок"}
@@ -765,6 +765,29 @@ NOTE_MAX = 2000
 def can_edit_note(asset, email, roles):
     """Примітку в картці змінює той, хто веде статтю, або адміністратор (будь-який стан, крім видаленого)."""
     return bool(asset) and asset["status"] != "deleted" and can_manage(asset["expense_code"], email, roles)
+
+
+NAME_MAX = 300
+
+
+def same_batch(asset):
+    """Інші одиниці з тією самою назвою з тієї ж заявки (додані вручну — тим самим записом): помилка в назві зазвичай
+    в усіх одразу. Без видалених."""
+    rows = store().all(codes={asset["expense_code"]}, request_id=asset.get("request_id"))
+    return [a for a in rows if a["id"] != asset["id"] and a["status"] != "deleted" and a["name"] == asset["name"]
+            and a.get("request_id") == asset.get("request_id")
+            and (asset.get("request_id") or a["received_at"] == asset["received_at"])]
+
+
+def rename(assets_, name, user):
+    """Виправити назву активів у реєстрі (право — як у примітки, can_edit_note); у заявці назва лишається, як була.
+    Стара й нова назви — у подію історії. Повертає кількість змінених."""
+    name = " ".join((name or "").split())[:NAME_MAX]
+    changes = [(a["id"], {"name": name}, _event("renamed", user, comment=f"«{a['name']}» → «{name}»"))
+               for a in assets_ if name and a["name"] != name]
+    if changes:
+        store().update(changes)
+    return len(changes)
 
 
 def set_note(asset, text, user):
