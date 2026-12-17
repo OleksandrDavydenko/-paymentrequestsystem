@@ -1,7 +1,7 @@
 """Бюджет: вимикач в адмінці (вимкнено, типово — бюджету немає ніде й система працює як без нього); вкладка «Бюджет»
 (хто бачить і чий бюджет, звіт, розшифровка), залишок статті в заявці (план − факт 1С − заявки в дорозі; Owner статті;
 оплачені, які вже у факті, — не вдруге) і заявка понад залишок: лише попередження, обов'язково фіндиректор (навіть
-коли він лише спостерігає) або заборона відправки."""
+коли він лише спостерігає) або заборона відправки; стаття без плану на рік — пропустити, попередити чи фіндиректор."""
 import os, sys, tempfile
 from decimal import Decimal
 sys.path.insert(0, os.getcwd())
@@ -9,7 +9,7 @@ tmp = tempfile.mkdtemp()
 os.environ.update(UPLOAD_DIR=tmp, ADMIN_EMAILS="adm@ftpua.com")
 import app as m
 import user_budget; user_budget.get = lambda oid: {"direct": True, "all_departments": True, "departments": []}
-import app_settings, budget, budget_access, clock, org_structure, payments, rates, user_roles
+import app_settings, budget, budget_access, clock, expense_items, org_structure, payments, rates, user_roles
 import storage as db
 import workflow as wf
 
@@ -209,11 +209,11 @@ check("hint endpoint: in budget, within remaining", r.json["enabled"] and r.json
       and r.json["fmt"]["remaining"] == "600,00" and r.json["fmt"]["amount_usd"] == "100,00")
 check("hint endpoint: item not in budget", c.get("/budget/remaining?department=BA&item=01.001").json["in_budget"] is False)
 
-def submit(amount_usd):
+def submit(amount_usd, item="07.001"):
     login("author@ftpua.com")
     before = db.last_id()
     html = c.post("/requests/new", data={"pay_date": today.isoformat(), "organization_id": "1", "counterparty_id": "1",
-                                         "expense_code": "07.001", "currency": "UAH", "amount": uah(amount_usd),
+                                         "expense_code": item, "currency": "UAH", "amount": uah(amount_usd),
                                          "payment_form": "bank", "action": "submit"},
                   follow_redirects=True).get_data(as_text=True)
     return (db.get_request(db.last_id()) if db.last_id() != before else None), html
@@ -253,6 +253,46 @@ pv = c.get(f"/requests/route-preview?department=BA&expense_code=07.001&amount={u
            f"&pay_date={today.isoformat()}&organization_id=1&counterparty_id=1&payment_form=bank").json
 check("route preview lists the block as a requirement", any("бюджету" in t for t in pv["todo"]))
 
+# стаття без плану на рік (budget_no_plan_mode): типово пропускаємо; попередження; обов'язково фіндиректор
+app_settings.set("budget_over_mode", "cfo", "t")
+hint = f"/budget/remaining?department=BA&item=01.001&amount={uah(50)}&currency=UAH&pay_date={today.isoformat()}"
+preview = (f"/requests/route-preview?department=BA&expense_code=01.001&amount={uah(50)}&currency=UAH"
+           f"&pay_date={today.isoformat()}&organization_id=1&counterparty_id=1&payment_form=bank")
+info = budget.remaining("BA", "03.001", today, no_plan=True)
+check("no plan: the name of an item absent from the budget data — from the item directory",
+      info["no_plan"] and info["item_name"] == expense_items.get_name("03.001") and "«" in budget.no_plan_text(info))
+check("no plan, default: skipped", app_settings.get("budget_no_plan_mode") == "skip")
+np1, _ = submit(50, "01.001")
+check("no plan, skip: goes as usual, no snapshot or notes", np1["status"] != "draft" and np1["cfo_step"] is False
+      and "budget_check" not in np1 and note(np1) == "" and note(np1, "budget_no_plan") == "")
+app_settings.set("budget_no_plan_mode", "warn", "t")
+d = c.get(hint).json
+check("no plan, warn: the form is told", d["no_plan"] is True and d["in_budget"] is False and d["no_plan_mode"] == "warn"
+      and d["year"] == str(Y) and d["over"] is False and d["fmt"]["amount_usd"] == "50,00")
+np2, _ = submit(50, "01.001")
+check("no plan, warn: note in history, route unchanged", np2["cfo_step"] is False and np2["budget_check"]["no_plan"]
+      and "не заплановано" in note(np2, "budget_no_plan") and note(np2, "budget_over") == ""
+      and wf.last_action(np2)["action"] == "submit")
+app_settings.set("budget_no_plan_mode", "cfo", "t")
+pv = c.get(preview).json
+check("no plan, cfo: route preview shows the cfo and why", "Фіндиректор" in pv["steps"]
+      and any("не заплановано" in t for t in pv["notes"]))
+np3, _ = submit(50, "01.001")
+check("no plan, cfo: cfo approves any amount, one note", np3["cfo_step"] is True and "01.001" in note(np3)
+      and "не заплановано" in note(np3) and note(np3, "budget_no_plan") == "")
+app_settings.set("budget_over_mode", "block", "t")
+np4, _ = submit(50, "01.001")
+check("no plan is not «over budget»: block does not stop it", np4 and np4["status"] != "draft" and np4["cfo_step"] is True)
+app_settings.set("budget_over_mode", "cfo", "t")
+login("cfo@ftpua.com")
+html = page(f"/requests/{np3['id']}")
+check("no plan: the card warns approvers", "Статтю не заплановано" in html and "Плану немає" in html)
+login("author@ftpua.com")
+far = f"{Y + 1}-02-10"
+d = c.get(hint.replace(today.isoformat(), far)).json
+check("no plan at all for the payment year: not checked", d["in_budget"] is False and "no_plan" not in d)
+app_settings.set("budget_no_plan_mode", "skip", "t")
+
 # оплачена заявка, платіж якої вже потрапив у розподіл 1С, — не вдруге
 app_settings.set("budget_over_mode", "cfo", "t")
 paid = db.get_request(req1["id"])
@@ -270,8 +310,11 @@ check("paid request: counted until its payment is in the 1C fact", before["pendi
 
 # ---------- налаштування
 login("adm@ftpua.com")
-html = c.post("/admin/settings", data={"tab": "budget", "budget_enabled": "1", "budget_over_mode": "warn"},
+html = c.post("/admin/settings", data={"tab": "budget", "budget_enabled": "1", "budget_over_mode": "warn",
+                                       "budget_no_plan_mode": "cfo"},
               follow_redirects=True).get_data(as_text=True)
+check("settings: no-plan mode saved and marked as active", app_settings.get("budget_no_plan_mode") == "cfo"
+      and 'name="budget_no_plan_mode" value="cfo" checked' in html and "Заявка за статтею без плану" in html)
 check("settings: saved from the form", app_settings.get("budget_over_mode") == "warn" and app_settings.get("budget_hint") is False
       and budget.enabled())
 login("author@ftpua.com")

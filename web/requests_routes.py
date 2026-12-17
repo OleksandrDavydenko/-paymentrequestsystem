@@ -33,7 +33,7 @@ import workflow as wf
 
 from web.auth import _home, _load_visible, login_required, requires
 from web.listing import _filtered, _page, _parse_date, _ref_keys
-from web.request_helpers import INLINE_EXT, _parse_amount, add_workdays, contractor_items, derive_kind, invoices_on, kind_question_on, lines_block_on, lines_error, lines_required, doc_limits, submit_requirements, _apply_participants, _apply_payment_account, _can_link_cp, _default_accountant, _link_counterparty, _participants_state, _pay_guard, _route_settings, _store_uploads, budget_over, budget_snapshot, _try_live_link, parse_request_form
+from web.request_helpers import INLINE_EXT, _parse_amount, add_workdays, contractor_items, derive_kind, invoices_on, kind_question_on, lines_block_on, lines_error, lines_required, doc_limits, submit_requirements, _apply_participants, _apply_payment_account, _can_link_cp, _default_accountant, _link_counterparty, _participants_state, _pay_guard, _route_settings, _store_uploads, budget_no_plan, budget_over, budget_snapshot, _try_live_link, parse_request_form
 
 
 bp = Blueprint("requests", __name__)
@@ -141,6 +141,10 @@ def route_preview(request_id=None, *, context):
            "lines": [None] * min(int(a.get("lines")) if (a.get("lines") or "").isdigit() else 0, 200)}
     if invoices_on() and not kind_question_on():
         req["payment_kind"] = derive_kind(req["expense_code"], dept)
+    if expense_split.FORM_SENT in a:  # розподіл — з форми, а не збережений: від нього залежать бюджет і маршрут
+        req["split"], _ = expense_split.parse(a)
+    if not req.get("split") or not expense_split.applies(req):
+        req.pop("split", None)
     req.pop("assets", None)  # рядки активів у формі ще не збережені — перевіряються при відправці
     budget_snapshot(req)
     rs = _route_settings(req)
@@ -312,8 +316,13 @@ def request_card(request_id=None, *, context):
                 rs = _route_settings(req)
                 wf.apply_action(req, "submit", roles, user, **rs)
                 over = budget_over(req)
-                if over and "бюджету" not in rs["cfo_note"]:  # причина ще не в записі «Поріг фіндиректора»
+                if over and budget.over_text(over) not in rs["cfo_note"]:  # причина ще не в записі «Поріг фіндиректора»
                     wf.add_history(req, "budget_over", wf.SYSTEM_USER, "", "Заявка " + budget.over_text(over),
+                                   req["status"], req["status"])
+                no_plan = budget_no_plan(req)
+                if no_plan and budget.no_plan_text(no_plan) not in rs["cfo_note"]:
+                    text = budget.no_plan_text(no_plan)
+                    wf.add_history(req, "budget_no_plan", wf.SYSTEM_USER, "", text[:1].upper() + text[1:],
                                    req["status"], req["status"])
             new_id = db.save_request(req)
             number = request_numbers.label(db.get_request(new_id)["number"])

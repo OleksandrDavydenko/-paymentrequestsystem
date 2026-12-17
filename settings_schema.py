@@ -311,6 +311,11 @@ def _budget_over_modes():
     return budget.OVER_MODES
 
 
+def _budget_no_plan_modes():
+    import budget
+    return budget.NO_PLAN_MODES
+
+
 BUDGET_SYNC_MINUTES = {"15": "15 хвилин", "30": "30 хвилин", "60": "1 година", "120": "2 години", "240": "4 години",
                        "480": "8 годин"}
 
@@ -399,6 +404,7 @@ _LIST = [
     # залишок статті у формі заявки й що робити із заявкою понад залишок
     Setting("budget_hint", "Показувати залишок бюджету статті в заявці", "budget", "bool", True),
     Setting("budget_over_mode", "Заявка понад залишок бюджету статті", "budget", "choice", "cfo", _budget_over_modes),
+    Setting("budget_no_plan_mode", "Заявка за статтею без плану бюджету", "budget", "choice", "skip", _budget_no_plan_modes),
     # Вкладка «Бюджет»: типово під відділом — одразу статті; для цих відділів — за групами статей з підсумками
     Setting("budget_group_departments", "Бюджет за групами статей: відділи", "budget", "multi", [],
             _budget_group_departments, fmt=_fmt_budget_group_departments),

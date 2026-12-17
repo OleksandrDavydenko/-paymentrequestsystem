@@ -1,5 +1,6 @@
 /* Залишок бюджету статті у формі заявки: план місяця оплати, факт 1С, заявки в дорозі й залишок (USD);
-   сума заявки понад залишок — попередження (і, за налаштуванням, фіндиректор або заборона відправки).
+   сума заявки понад залишок — попередження (і, за налаштуванням, фіндиректор або заборона відправки). Стаття без плану на рік — окреме попередження, якщо
+   такі статті не пропускаються (budget_no_plan_mode).
    Дані — /budget/remaining; оновлюється, коли змінюються стаття, відділ, сума, валюта чи дата оплати. */
 (function () {
   'use strict';
@@ -34,7 +35,25 @@
     if (amountNote) amountNote.hidden = true;
   }
 
+  // Статті немає в плані відділу на рік: залишку немає, лише попередження й хто погоджуватиме
+  function renderNoPlan(d) {
+    const f = d.fmt;
+    box.className = 'budget-hint is-low';
+    box.innerHTML =
+      '<div class="budget-hint-title">Бюджет ' + esc(d.month_title) + ' · відділ «' + esc(d.dept_name) + '»</div>' +
+      '<div class="budget-hint-nums">Плану немає · факт 1С ' + f.fact + ' · у заявках ' + f.pending +
+        (d.pending_count ? ' (' + d.pending_count + ')' : '') + '</div>' +
+      '<div class="budget-hint-over">⚠ Статтю не заплановано: у бюджеті відділу немає її плану на ' + esc(d.year) + ' рік. ' +
+        esc(MODE_TEXT[d.no_plan_mode] || '') + '</div>';
+    box.hidden = false;
+    if (!amountNote) return;
+    amountNote.hidden = !f.amount_usd;
+    amountNote.className = 'field-hint budget-amount-note';
+    amountNote.textContent = f.amount_usd ? '≈ ' + f.amount_usd + ' USD за курсом 1С' : '';
+  }
+
   function render(d) {
+    if (d.enabled && d.no_plan) { renderNoPlan(d); return; }
     if (!d.enabled || !d.in_budget) { hide(); return; }
     const f = d.fmt;
     const over = d.over;

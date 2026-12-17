@@ -52,6 +52,10 @@ VIEWS = {"table": "Таблиця", "months": "По місяцях"}
 OVER_MODES = {"warn": "Лише попередження",
               "cfo": "Попередження, і заявку обов'язково погоджує фіндиректор",
               "block": "Не дозволяти відправити заявку"}
+# Статті заявки немає в плані відділу на рік (budget_no_plan_mode): порівнювати ні з чим, тож що робити — окремо
+NO_PLAN_MODES = {"skip": "Пропускати — заявка йде як звичайно",
+                 "warn": "Лише попередження",
+                 "cfo": "Попередження, і заявку обов'язково погоджує фіндиректор"}
 PENDING_LABEL = "на погодженні, до оплати й оплачені, яких ще немає у факті 1С"
 
 
@@ -483,7 +487,7 @@ def _mock_details(key, item, year, months):
 
 # ---------------------------------------------------------------- залишок статті для заявки
 
-_index_state = {"items": None, "cell": {}, "year_plan": {}, "owners": {}, "names": {}}
+_index_state = {"items": None, "cell": {}, "year_plan": {}, "years": set(), "owners": {}, "names": {}}
 _index_lock = threading.Lock()
 
 
@@ -505,7 +509,8 @@ def _index():
                     owners[r["item"]] = r["owner"]
                 names.setdefault(r["dept_guid"], r["dept_name"])
                 names.setdefault(("item", r["item"]), r["item_name"])
-            st.update(items=items, cell=cell, year_plan=year_plan, owners=owners, names=names)
+            st.update(items=items, cell=cell, year_plan=year_plan, owners=owners, names=names,
+                      years={k[2] for k, plan in year_plan.items() if plan})
         return st
 
 
@@ -621,8 +626,10 @@ def _pending(guid, item_code, month, exclude_id):
     return total, len(cand), no_rate
 
 
-def remaining(dept_code, item_code, pay_date=None, exclude_id=None):
-    """Залишок статті на місяць для заявки або None, якщо статті немає в бюджеті відділу.
+def remaining(dept_code, item_code, pay_date=None, exclude_id=None, no_plan=False):
+    """Залишок статті на місяць для заявки або None, якщо статті немає в бюджеті відділу (плану на цей рік немає).
+    no_plan=True — і таку статтю повернути, з "no_plan": True; None — лише коли в 1С ще немає жодного плану на рік
+    (бюджет року не внесено чи дані не завантажено — «незапланованим» було б геть усе) або відділ невідомий.
     {"month", "month_title", "dept_name", "item", "item_name", "owner", "plan", "fact", "pending", "pending_count",
      "remaining", "used_pct"} — суми в USD (Decimal)."""
     if not item_code:
@@ -632,7 +639,8 @@ def remaining(dept_code, item_code, pay_date=None, exclude_id=None):
         return None
     month = target_month(pay_date)
     idx = _index()
-    if not idx["year_plan"].get((guid, item_code, month[:4])):
+    planned = bool(idx["year_plan"].get((guid, item_code, month[:4])))
+    if not planned and not (no_plan and month[:4] in idx["years"]):
         return None
     plan, fact = idx["cell"].get((guid, item_code, month), (0.0, 0.0))
     plan, fact = _dec(plan), _dec(fact)
@@ -642,15 +650,17 @@ def remaining(dept_code, item_code, pay_date=None, exclude_id=None):
     return {"month": month, "month_title": month_title(month),
             "dept": code or "", "dept_name": (departments.get_map().get(code) if code else None)
             or idx["names"].get(guid) or guid,
-            "item": item_code, "item_name": idx["names"].get(("item", item_code)) or item_code,
-            "owner": bool(idx["owners"].get(item_code)),
+            "item": item_code, "item_name": idx["names"].get(("item", item_code))
+            or expense_items.get_name(item_code) or item_code,
+            "owner": bool(idx["owners"].get(item_code)), "no_plan": not planned,
             "plan": plan, "fact": fact, "pending": pending, "pending_count": count, "no_rate": no_rate,
             "remaining": rest,
             "used_pct": int(min(999, round((fact + pending) / plan * 100))) if plan > 0 else None}
 
 
 def check(req):
-    """Знімок бюджету для заявки (під час відправки й для форми): None — статті немає в бюджеті відділу;
+    """Знімок бюджету для заявки (під час відправки й для форми): None — статті немає в бюджеті відділу, а такі
+    статті пропускаємо (budget_no_plan_mode = skip); інакше для них — знімок з "no_plan": True (без "over");
     {"error": …} — бюджет не вдалося перевірити; інакше remaining() + сума заявки в USD і перевищення.
     Заявка з розподілом між відділами — {"split": True, "rows": [знімок кожного рядка], "over": …}.
     Суми — рядками (знімок зберігається в заявці)."""
@@ -671,13 +681,15 @@ def _check_split(req):
     if not rows:
         return None
     return {"split": True, "rows": rows, "over": any(r["over"] for r in rows),
+            "no_plan": any(r["no_plan"] for r in rows),
             "at": clock.now().isoformat(timespec="seconds")}
 
 
 def _check_one(req, department, item, amount):
     import rates
     try:
-        info = remaining(department, item, req.get("pay_date"), req.get("id"))
+        info = remaining(department, item, req.get("pay_date"), req.get("id"),
+                         no_plan=app_settings.get("budget_no_plan_mode") != "skip")
     except Exception as e:
         logger.exception("budget: check")
         return {"error": f"{type(e).__name__}: {e}"}
@@ -685,7 +697,7 @@ def _check_one(req, department, item, amount):
         return None
     usd, why = rates.to_usd(amount, req.get("currency")) if amount not in (None, "") \
         else (None, "не вказано суму")
-    over = usd is not None and usd > info["remaining"]
+    over = usd is not None and usd > info["remaining"] and not info["no_plan"]
     out = {k: (str(v) if isinstance(v, Decimal) else v) for k, v in info.items()}
     # Перевищення — на скільки заявка більша за залишок; залишку вже немає — уся заявка понад бюджет
     over_by = usd - max(info["remaining"], Decimal("0.00")) if over else None
@@ -706,6 +718,16 @@ def over_text(snap):
             f"{snap['month'][:4]} (відділ «{snap['dept_name']}») на {f(snap['over_by'])} USD: заявка ≈ "
             f"{f(snap['amount_usd'])} USD, залишок {f(snap['remaining'])} (план {f(snap['plan'])}, "
             f"факт 1С {f(snap['fact'])}, у заявках {f(snap['pending'])})")
+
+
+def no_plan_text(snap):
+    """«статтю 04.001 «Канцтовари» не заплановано — у бюджеті відділу «IT» немає її плану на 2026 рік»;
+    для розподілу — по кожному рядку без плану."""
+    if snap.get("split"):
+        return "; ".join(no_plan_text(r) for r in snap["rows"] if r.get("no_plan"))
+    name = snap.get("item_name")
+    title = snap["item"] + (f" «{name}»" if name and name != snap["item"] else "")
+    return f"статтю {title} не заплановано — у бюджеті відділу «{snap['dept_name']}» немає її плану на {snap['month'][:4]} рік"
 
 
 def money(value):

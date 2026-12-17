@@ -247,6 +247,7 @@ ACTIONS = {
     "handover_undo": (None, "Підтвердження передачі скасовано", "purple", True),
     "cfo_threshold": (None, "Поріг фіндиректора", "grey", False),
     "budget_over": (None, "Понад бюджет", "red", False),
+    "budget_no_plan": (None, "Немає плану бюджету", "orange", False),
     "assets_received": (None, "Надходження активів підтверджено", "green", False),
     "assets_cancelled": (None, "Надходження активів скасовано", "purple", True),
     "payment_link": (None, "Прив'язано платіж з 1С", "blue", False),
@@ -803,7 +804,7 @@ def at_accountants(req):
 
 INTERVENE_ACTIONS = ["rework", "reject"]
 # Службові записи історії, що йдуть одразу після дії й не змінюють статус (не «остання дія» для сповіщень)
-SYSTEM_NOTES = {"cfo_threshold", "budget_over", "assets_received", "assets_cancelled"}
+SYSTEM_NOTES = {"cfo_threshold", "budget_over", "budget_no_plan", "assets_received", "assets_cancelled"}
 
 
 def last_action(req):

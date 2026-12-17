@@ -2,13 +2,14 @@
    Заявка з розподілом між відділами — знімок кожного рядка (snap.split, snap.rows). #}
 {% set snap = req.budget_check %}
 {% macro one(s, label) -%}
-<div class="budget-hint {{ 'is-over' if s.over else '' }}">
+<div class="budget-hint {{ 'is-over' if s.over else 'is-low' if s.no_plan else '' }}">
   <div class="budget-hint-title">Бюджет {{ s.month_title }} · відділ «{{ s.dept_name }}»{% if label %} · {{ label }}{% endif %}
     <span class="muted" style="font-weight:400">— на момент відправки{% if snap.at %}, {{ snap.at[8:10] }}.{{ snap.at[5:7] }} {{ snap.at[11:16] }}{% endif %}</span></div>
-  <div class="budget-hint-nums">План {{ s.plan | bmoney }} · факт 1С {{ s.fact | bmoney }} · у заявках {{ s.pending | bmoney }}{% if s.pending_count %} ({{ s.pending_count }}){% endif %}</div>
-  <div class="budget-hint-rest"><span>{{ 'Перевитрата' if s.remaining | float < 0 else 'Залишок' }} <strong>{{ s.remaining | bmoney }} USD</strong></span>
+  <div class="budget-hint-nums">{% if s.no_plan %}Плану немає{% else %}План {{ s.plan | bmoney }}{% endif %} · факт 1С {{ s.fact | bmoney }} · у заявках {{ s.pending | bmoney }}{% if s.pending_count %} ({{ s.pending_count }}){% endif %}</div>
+  <div class="budget-hint-rest">{% if not s.no_plan %}<span>{{ 'Перевитрата' if s.remaining | float < 0 else 'Залишок' }} <strong>{{ s.remaining | bmoney }} USD</strong></span>{% endif %}
     {% if s.amount_usd %}<span class="budget-hint-amount">{{ 'рядок' if label else 'заявка' }} ≈ {{ s.amount_usd | bmoney }} USD</span>{% endif %}</div>
   {% if s.over %}<div class="budget-hint-over">⚠ {{ 'Рядок' if label else 'Заявка' }} понад залишок бюджету статті на {{ s.over_by | bmoney }} USD</div>{% endif %}
+  {% if s.no_plan %}<div class="budget-hint-over">⚠ Статтю не заплановано: у бюджеті відділу немає її плану на {{ s.month[:4] }} рік</div>{% endif %}
 </div>
 {%- endmacro %}
 {% if budget_on() and snap and not snap.error and req.status not in ('draft',) %}

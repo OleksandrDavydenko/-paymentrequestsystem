@@ -1678,6 +1678,7 @@ button.bg-tile-over:disabled { cursor: default; border-top-color: var(--ok); }
 .budget-hint.is-over { border-color: var(--bad-line); border-left-color: var(--bad); background: var(--bad-faint); }
 .budget-hint.is-over .budget-hint-title { color: var(--bad-ink); }
 .budget-hint-over { color: var(--bad-ink); font-weight: 600; }
+.budget-hint.is-low .budget-hint-over { color: var(--amber-ink); }
 .budget-hint-amount { color: var(--muted); }
 /* Картка користувача → «Доступ до розділів» → блок «Бюджет»: свої відділи, додані на перегляд, заборона вкладки */
 .uc-budget-view { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 10px; }
@@ -1704,6 +1705,7 @@ button.bg-tile-over:disabled { cursor: default; border-top-color: var(--ok); }
 .split-table .split-bud { font-size: 12px; white-space: nowrap; }
 .split-table .split-del { width: 28px; text-align: center; }
 .split-rest.is-bad { color: var(--bad-ink); font-weight: 600; }
+.split-rest.is-warn { color: var(--amber-ink); font-weight: 600; }
 .split-row-bad td { background: var(--bad-faint); }
 .split-row-bad .split-item { color: var(--bad-ink); }
 /* Інші варіанти статті з групи (під полем статті) */

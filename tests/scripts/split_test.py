@@ -210,6 +210,24 @@ check("pending counts the split row's amount, not the whole request", after_adm 
 login("cfo@ftpua.com")
 html = page(f"/requests/{req['id']}")
 check("card: snapshot of each row", html.count("на момент відправки") == 2 and "Рядок понад залишок" in html)
+# рядок за статтею без плану: видно лише його; «Підсумок» рахує за розподілом у формі, ще не збереженим
+budget.rows = lambda: NO_ALLOC
+NO_ALLOC = budget.parse([row("DEP-LOG", DIRECT, 100000)])
+app_settings.set("budget_no_plan_mode", "cfo", "t")
+req, _ = submit("adm.ini@ftpua.com", total, rows=[("LOG", DIRECT, uah(600)), ("ADM", ALLOC, uah(400))])
+snap, why = req["budget_check"], next(h["comment"] for h in req["history"] if h["action"] == "cfo_threshold")
+check("split: only the row without a plan is flagged", [r["no_plan"] for r in snap["rows"]] == [False, True]
+      and snap["no_plan"] and not snap["over"] and req["cfo_step"] is True and ALLOC in why and DIRECT not in why)
+login("adm.ini@ftpua.com")
+q = {"department": "ADM", "expense_code": DIRECT, "payment_kind": "indirect", "amount": str(total), "currency": "UAH",
+     "organization_id": "1", "counterparty_id": "1", "pay_date": today.isoformat(), "split_sent": "1"}
+planned = c.get("/requests/route-preview", query_string={**q, "split_department": "LOG", "split_item": DIRECT,
+                                                         "split_amount": str(total)}).json
+mixed = c.get("/requests/route-preview", query_string={**q, "split_department": ["LOG", "ADM"], "split_item": [DIRECT, ALLOC],
+                                                       "split_amount": [str(uah(600)), str(uah(400))]}).json
+check("route preview follows the rows in the form", not any("не заплановано" in t for t in planned["notes"])
+      and any("не заплановано" in t for t in mixed["notes"]))
+app_settings.set("budget_no_plan_mode", "skip", "t")
 app_settings.set("budget_enabled", False, "t")
 
 # ---------- пару прибрали: збережений розподіл лишається й показується

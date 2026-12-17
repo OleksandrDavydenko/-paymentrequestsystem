@@ -281,7 +281,7 @@ def _route_settings(req):
 
 def budget_snapshot(req):
     """Знімок бюджету статті для заявки (budget.check) — у req["budget_check"]: при відправці й для «Підсумку».
-    Статті немає в бюджеті відділу — знімка немає. Бюджет вимкнено в адмінці — нічого не перевіряється (і до даних
+    Статті немає в бюджеті відділу й такі статті пропускаємо — знімка немає. Бюджет вимкнено в адмінці — нічого не перевіряється (і до даних
     бюджету не звертаємось), старий знімок прибирається."""
     snap = budget.check(req) if budget.enabled() else None
     if snap is None:
@@ -297,17 +297,29 @@ def budget_over(req):
     return snap if snap and not snap.get("error") and snap.get("over") else None
 
 
+def budget_no_plan(req):
+    """Знімок бюджету, якщо стаття заявки (чи рядка розподілу) без плану на рік і це не пропускаємо, інакше None."""
+    snap = req.get("budget_check") if budget.enabled() else None
+    return snap if snap and not snap.get("error") and snap.get("no_plan") \
+        and app_settings.get("budget_no_plan_mode") != "skip" else None
+
+
 def _cfo_route(req):
     """Чи погоджує фіндиректор цю заявку: режим з адмінки, для «за правилами» — cfo_rules.decide
     (тип бухгалтера, поріг у вибраній валюті за курсом 1С, новий контрагент, статті). Заявку понад залишок бюджету
     статті (знімок req["budget_check"], налаштування «Заявка понад залишок бюджету» = cfo) фіндиректор погоджує
-    завжди — навіть у режимі «Лише спостерігає»."""
+    завжди — навіть у режимі «Лише спостерігає»; так само — заявку за статтею без плану (budget_no_plan_mode = cfo)."""
     dept = req.get("department")
     if dept and dept_settings.get(dept)["cfo"] == "always":
         return {"cfo_step": True, "cfo_note": f"Потрібне погодження фіндиректора: відділ «{departments.get_name(dept)}» — завжди"}
-    over = budget_over(req)
+    over, no_plan = budget_over(req), budget_no_plan(req)
+    why = []
     if over and app_settings.get("budget_over_mode") == "cfo":
-        return {"cfo_step": True, "cfo_note": "Потрібне погодження фіндиректора: заявка " + budget.over_text(over)}
+        why.append("заявка " + budget.over_text(over))
+    if no_plan and app_settings.get("budget_no_plan_mode") == "cfo":
+        why.append(budget.no_plan_text(no_plan))
+    if why:
+        return {"cfo_step": True, "cfo_note": "Потрібне погодження фіндиректора: " + "; ".join(why)}
     mode = app_settings.get("cfo_mode")
     if mode == "observe":
         return {"cfo_step": False, "cfo_note": ""}

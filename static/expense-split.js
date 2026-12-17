@@ -135,6 +135,11 @@
       const p = new URLSearchParams({ department: dep, item: it, amount: tr.querySelector('.split-amount').value || '',
         currency: ($('currency') || {}).value || '', pay_date: ($('pay_date') || {}).value || '', id: box.dataset.id || '' });
       fetch(url + '?' + p, { headers: { Accept: 'application/json' } }).then(r => r.ok ? r.json() : null).then(d => {
+        if (d && d.no_plan) {
+          span.textContent = 'не заплановано';
+          span.className = 'split-rest is-warn';
+          return;
+        }
         if (!d || !d.enabled || !d.in_budget) { span.textContent = d && d.enabled ? 'немає в бюджеті' : ''; span.className = 'split-rest muted'; return; }
         span.textContent = (d.negative ? 'перевитрата ' : 'залишок ') + d.fmt.remaining + ' USD' + (d.over ? ' · понад залишок' : '');
         span.className = 'split-rest ' + (d.over || d.negative ? 'is-bad' : 'muted');

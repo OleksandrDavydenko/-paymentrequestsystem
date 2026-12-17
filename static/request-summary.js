@@ -181,6 +181,8 @@
       organization_id: val('organization_id'), payer: radio('payer'), accountant_type: radio('accountant_type'),
       counterparty_id: val('counterparty_id'), expense_code: val('expense_code'), pay_date: val('pay_date'),
       lines: String(lineRows().length)});
+    // Розподіл між відділами (expense-split.js; вимкнені поля сюди не потрапляють) — від нього залежать бюджет і маршрут
+    new FormData(form).forEach((v, k) => { if (k.startsWith('split_')) params.append(k, v); });
     const key = params.toString();
     if (key === lastKey) return;
     lastKey = key;

@@ -154,6 +154,7 @@ def _context(tab):
         on = budget.enabled()  # стан таблиці (звернення до Power BI) — лише коли бюджет увімкнено
         ctx.update(budget_enabled=on, budget_hint=app_settings.get("budget_hint"),
                    budget_over_mode=app_settings.get("budget_over_mode"), BUDGET_OVER_MODES=budget.OVER_MODES,
+                   budget_no_plan_mode=app_settings.get("budget_no_plan_mode"), BUDGET_NO_PLAN_MODES=budget.NO_PLAN_MODES,
                    budget_group_departments=app_settings.get("budget_group_departments") or [],
                    budget_group_variants=app_settings.get("budget_group_variants"),
                    BUDGET_GROUP_DEPARTMENTS=schema.SETTINGS["budget_group_departments"].choices(),

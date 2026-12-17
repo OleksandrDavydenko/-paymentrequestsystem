@@ -98,6 +98,21 @@
           {% if code != 'warn' %}Якщо Power BI недоступний і бюджет не перевірено, заявка йде як звичайно.{% endif %}</span></span>
     </label>
     {% endfor %}
+
+    <div class="budget-section-title">Заявка за статтею без плану</div>
+    <p class="muted" style="margin:0 0 6px">У бюджеті відділу (для статті з власником — відділу-власника) немає плану цієї
+      статті на жоден місяць року, тож залишку немає і порівняти суму ні з чим. Сюди належать і позапланові статті.</p>
+    {% for code, label in BUDGET_NO_PLAN_MODES.items() %}
+    <label class="mode-option">
+      <input type="radio" name="budget_no_plan_mode" value="{{ code }}" {{ 'checked' if budget_no_plan_mode == code }}>
+      <span><strong>{{ label }}</strong>{% if budget_enabled and budget_no_plan_mode == code %}<span class="mode-saved">діє зараз</span>{% endif %}
+        <span class="mode-hint">{% if code == 'skip' %}Попередження немає, маршрут погодження — за звичайними правилами.
+          {% elif code == 'warn' %}Ініціатор і погоджувачі бачать, що статтю не заплановано; маршрут не змінюється.
+          {% else %}Ініціатор бачить попередження, а заявку будь-якої суми погоджує фіндиректор. Причина — в історії
+          заявки.{% endif %}
+          {% if code != 'skip' %}Якщо в 1С ще немає жодного плану на рік оплати, заявка йде як звичайно.{% endif %}</span></span>
+    </label>
+    {% endfor %}
   </div>
   <button type="submit" class="btn btn-primary btn-sm">Зберегти</button>
 </form>

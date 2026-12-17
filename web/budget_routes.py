@@ -130,12 +130,15 @@ def remaining(*, context):
         return jsonify(enabled=True, in_budget=False)
     if snap.get("error"):
         return jsonify(enabled=True, in_budget=False, error="Не вдалося перевірити бюджет")
+    no_plan = {}
+    if snap["no_plan"]:
+        no_plan = {"no_plan": True, "no_plan_mode": app_settings.get("budget_no_plan_mode"), "year": snap["month"][:4]}
     fmt = {k: budget.money(snap[k]) for k in ("plan", "fact", "pending", "remaining")}
     if snap.get("amount_usd"):
         fmt["amount_usd"] = budget.money(snap["amount_usd"])
     if snap.get("over_by"):
         fmt["over_by"] = budget.money(snap["over_by"])
-    return jsonify(enabled=True, in_budget=True, over_mode=mode, over_mode_label=budget.OVER_MODES.get(mode, ""),
+    return jsonify(enabled=True, in_budget=not no_plan, **no_plan, over_mode=mode, over_mode_label=budget.OVER_MODES.get(mode, ""),
                    **{k: snap[k] for k in ("month", "month_title", "dept_name", "item", "item_name", "owner",
                                            "pending_count", "used_pct", "over", "remaining")},
                    fmt=fmt, negative=float(snap["remaining"]) < 0)
