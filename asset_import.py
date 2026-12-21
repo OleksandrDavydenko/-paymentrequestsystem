@@ -6,9 +6,13 @@
   ID → старий інв. номер; Name → найменування; Type → тип (довідник; назву в PayDesk і статтю вибирають перед
   перенесенням); Location → локація; Кабінет (або Office number) → кабінет; СТАН → стан за кодом (1 / 2 / 3);
   Serial Number (крім «0») → серійний номер; Ціна закупівлі → первісна вартість, грн; Оціночна вартість → поточна
-  вартість, грн; Date of Purchase → дата надходження; Loanee / Loanee email → працівник 1С за поштою (відділ — з його
-  картки), «Reserve» — у резерв; Department → відділ лише тоді, коли працівника в 1С не знайдено (відповідність
-  вибирають перед перенесенням); IMEI, Size, Accessory vendor, Colour, Спосіб оплати → поля типу (довідник полів).
+  вартість, грн; Date of Purchase → дата надходження; Loanee / Loanee email → працівник 1С за поштою, а без пошти
+  (чи з поштою, якої в 1С немає) — за ім'ям і прізвищем латиницею (транслітерація кирилиці з 1С, різні написання —
+  Yuliia / Yuliya, sch / shch — зводяться до одного; лише однозначний збіг); відділ — з його картки; «Reserve» — у
+  резерв; Department → відділ лише тоді, коли працівника в 1С не знайдено (за замовчуванням — відділ 1С, у якому
+  найчастіше знайдені працівники з тим самим Department); IMEI, Size, Accessory vendor, Colour, Спосіб оплати → поля
+  типу (довідник полів). Стаття типу за замовчуванням — з довідника типів, а для нового — за назвою групи статей
+  (техніка — «Оргтехніка», меблі — «Меблі»); її можна змінити перед перенесенням.
   Амортизацію (Asset current price, end of life, depreciation) не переносимо.
 
 Пороги не застосовуються (це вже наявне майно), листи «за вами закріпили» не надсилаються. Кожна одиниця — подія
@@ -16,6 +20,8 @@
 після перенесення нічого не робили.
 """
 import collections
+import difflib
+import re
 from decimal import Decimal, InvalidOperation
 
 import asset_dicts
@@ -38,8 +44,100 @@ TYPE_NAMES = {"laptop": "Ноутбук", "phone": "Телефон", "monitor": 
               "cabinet": "Тумби й стелажі", "wardrobe": "Шафа", "other furniture": "Інші меблі",
               "air treatment appliances": "Кондиціонери й очищувачі повітря",
               "household appliances": "Побутова техніка", "warehouse equipment": "Складське обладнання"}
+# Стаття нового типу за замовчуванням: шаблон назви статті (групи) для типів файлу
+TYPE_ITEMS = ((re.compile(r"оргтех", re.I), {"laptop", "phone", "monitor", "accessory", "printer"}),
+              (re.compile(r"меб", re.I), {"chair", "table", "cabinet", "wardrobe", "other furniture", "lamp",
+                                          "household appliances", "air treatment appliances"}),
+              (re.compile(r"склад", re.I), {"warehouse equipment"}))
 RESERVE = "reserve"
 SOURCE = "import"
+
+# ---------------------------------------------------------------- працівник за ім'ям
+
+_UA = {"а": "a", "б": "b", "в": "v", "г": "h", "ґ": "g", "д": "d", "е": "e", "є": "ie", "ж": "zh", "з": "z",
+       "и": "y", "і": "i", "ї": "i", "й": "i", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r",
+       "с": "s", "т": "t", "у": "u", "ф": "f", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch", "ь": "",
+       "ю": "iu", "я": "ia", "ё": "e", "э": "e", "ы": "y", "ъ": ""}
+_UA_START = {"є": "ye", "ї": "yi", "й": "y", "ю": "yu", "я": "ya"}
+_SKELETON = (("shch", "s"), ("sch", "s"), ("zh", "z"), ("kh", "h"), ("ts", "c"), ("tz", "c"), ("ch", "c"),
+             ("sh", "s"), ("x", "ks"), ("w", "v"), ("y", "i"), ("j", "i"), ("g", "h"), ("q", "k"))
+
+
+def translit(text):
+    """Кирилиця -> латиниця (паспортна транслітерація: на початку слова «Ye», «Yi», «Y», «Yu», «Ya»)."""
+    out = []
+    for word in re.split(r"(\s+)", (text or "").lower()):
+        out.append("".join(_UA_START.get(ch, _UA.get(ch, ch)) if i == 0 else _UA.get(ch, ch)
+                           for i, ch in enumerate(word.replace("'", "").replace("’", "").replace("ʼ", ""))))
+    return "".join(out)
+
+
+def _skeleton(word):
+    """Різні латинські написання одного імені -> одне: «Yuliia» = «Yuliya» = «Julija» -> «iulia»."""
+    s = re.sub(r"[^a-z]", "", word.lower())
+    for a, b in _SKELETON:
+        s = s.replace(a, b)
+    return re.sub(r"(.)\1+", r"\1", s)
+
+
+def _name_pair(name, cyrillic):
+    """Ім'я та прізвище: з 1С — «Прізвище Ім'я По батькові» (перші два слова), з файлу — «Ім'я Прізвище»."""
+    words = [w for w in re.split(r"\s+", translit(name) if cyrillic else (name or "")) if w]
+    if len(words) < 2:
+        return None
+    pair = (words[0], words[1]) if cyrillic else (words[-1], words[0])
+    return tuple(_skeleton(w) for w in pair)  # (прізвище, ім'я)
+
+
+class People:
+    """Пошук працівника 1С для рядка файлу: за поштою, інакше за ім'ям і прізвищем (лише однозначний збіг;
+    працюючий має перевагу над звільненим)."""
+
+    def __init__(self):
+        self.by_mail, self.by_name, self._index = {}, {}, None
+
+    def _names(self):
+        if self._index is None:
+            self._index = [(e, p) for e in employees.all_employees() if (p := _name_pair(e["name"], True))]
+        return self._index
+
+    def find(self, rec):
+        """(працівник або None, "email" / "name" / None)."""
+        if rec["email"]:
+            if rec["email"] not in self.by_mail:
+                self.by_mail[rec["email"]] = employees.by_email(rec["email"])
+            if self.by_mail[rec["email"]]:
+                return self.by_mail[rec["email"]], "email"
+        key = rec["loanee"].strip().lower()
+        if key not in self.by_name:
+            self.by_name[key] = self._by_name(rec["loanee"])
+        emp = self.by_name[key]
+        return (emp, "name") if emp else (None, None)
+
+    def _by_name(self, name):
+        want = _name_pair(name, False)
+        if not want:
+            return None
+        exact = [e for e, p in self._names() if p == want]
+        if not exact:  # друкарська різниця в одній літері: «Taranuschenko» / «Taranushchenko» вже однакові
+            scored = sorted(((min(difflib.SequenceMatcher(None, a, b).ratio() for a, b in zip(p, want)), e)
+                             for e, p in self._names()), key=lambda x: -x[0])
+            exact = [e for s, e in scored if s >= 0.85 and s >= scored[0][0] - 0.001] if scored else []
+        working = [e for e in exact if not e.get("deleted")]
+        pick = working or exact
+        return pick[0] if len(pick) == 1 else None
+
+
+def guess_item(file_type, options):
+    """Стаття нового типу за назвою групи статей (item_options): техніка — «Оргтехніка», меблі — «Меблі»."""
+    t = file_type.strip().lower()
+    for pattern, kinds in TYPE_ITEMS:
+        if t in kinds:
+            found = [o for o in options if pattern.search(o["label"].split(" — ")[-1] if len(o["codes"]) == 1
+                                                          else o["label"].split(" — ")[0])]
+            if found:
+                return found[0]["value"]
+    return ""
 
 
 class ImportError_(ValueError):
@@ -118,14 +216,6 @@ def is_reserve(rec):
     return rec["loanee"].strip().lower() == RESERVE
 
 
-def _employee(rec, cache):
-    if not rec["email"]:
-        return None
-    if rec["email"] not in cache:
-        cache[rec["email"]] = employees.by_email(rec["email"])
-    return cache[rec["email"]]
-
-
 def default_type_name(file_type):
     found = asset_dicts.find(asset_dicts.types(), file_type)
     if found:
@@ -139,25 +229,32 @@ def analyze(parsed):
     rows = parsed["rows"]
     types_now, locs_now = asset_dicts.types(), asset_dicts.locations()
     conds_now = {c.get("code"): c for c in asset_dicts.conditions() if c.get("code")}
-    cache, found, missing, dismissed, no_dept = {}, 0, collections.Counter(), 0, collections.Counter()
+    people, found, missing, dismissed, no_dept = People(), 0, collections.Counter(), 0, collections.Counter()
+    by_name, votes = collections.Counter(), collections.defaultdict(collections.Counter)
     by_type = collections.defaultdict(list)
     for r in rows:
         by_type[r["type"]].append(r)
         if is_reserve(r):
             continue
-        emp = _employee(r, cache)
+        emp, how = people.find(r)
         if emp:
             found += 1
             dismissed += bool(emp.get("deleted"))
+            if how == "name":
+                by_name[(r["loanee"], emp["name"] + (" (звільнений)" if emp.get("deleted") else ""))] += 1
+            if r["department"] and emp.get("department"):
+                votes[r["department"]][emp["department"]] += 1
         else:
             missing[r["loanee"] or "(не вказано)"] += 1
             no_dept[r["department"]] += 1
+    item_opts = asset_dicts.item_options(assets.items())
     types = []
     for name, rs in sorted(by_type.items(), key=lambda kv: -len(kv[1])):
         target = default_type_name(name)
         existing = asset_dicts.find(types_now, target)
+        code = (existing or {}).get("expense_code") or ""
         types.append({"file": name, "count": len(rs), "name": target, "existing": existing,
-                      "code": (existing or {}).get("expense_code") or "",
+                      "code": code or guess_item(name, item_opts), "guessed": not code,
                       "fields": [label for key, label, _, _ in FIELDS if any(r["attrs"].get(key) for r in rs)],
                       "sample": ", ".join(n for n, _ in collections.Counter(r["name"] for r in rs).most_common(3))})
     ids = collections.Counter(r["old_number"] for r in rows if r["old_number"])
@@ -176,13 +273,14 @@ def analyze(parsed):
     return {
         "sheet": parsed["sheet"], "total": len(rows), "skipped": parsed["skipped"], "types": types,
         "employees_found": found, "dismissed": dismissed, "missing": missing.most_common(),
+        "by_name": [(a, b, n) for (a, b), n in sorted(by_name.items())], "by_name_total": sum(by_name.values()),
         "missing_total": sum(missing.values()), "reserve": sum(1 for r in rows if is_reserve(r)),
         "no_price": sum(1 for r in rows if r["price"] is None), "no_date": sum(1 for r in rows if not r["purchased"]),
         "estimate": sum(1 for r in rows if r["estimate"] is not None),
         "dup_ids": sum(1 for n in ids.values() if n > 1), "dup_rows": sum(n for n in ids.values() if n > 1),
         "locations": [(name, n, bool(asset_dicts.find(locs_now, name))) for name, n in locations.most_common()],
         "conditions": [(code, n, conds_now.get(code)) for code, n in sorted(conds.items())],
-        "departments": [(d, n) for d, n in no_dept.most_common() if d],
+        "departments": [(d, n, votes[d].most_common(1)[0][0] if votes[d] else "") for d, n in no_dept.most_common() if d],
         "no_department": no_dept.get("", 0), "options": options,
         "previous": sum(1 for a in assets.list_assets() if a.get("source") == SOURCE and a["status"] != "deleted"),
     }
@@ -275,10 +373,10 @@ def run(parsed, choices, dept_map, user):
     cond_ids = _ensure_conditions(sorted({r["condition"] for r in rows if r["condition"]}), who)
     type_ids = _ensure_types(rows, choices, field_ids, who)
     now, today = clock.now(), clock.today()
-    cache, pairs, no_emp = {}, [], 0
+    people, pairs, no_emp = People(), [], 0
     for r in rows:
         reserve = is_reserve(r)
-        emp = None if reserve else _employee(r, cache)
+        emp, how = (None, None) if reserve else people.find(r)
         if reserve:
             dept, emp_name = None, None
         elif emp:
@@ -302,7 +400,9 @@ def run(parsed, choices, dept_map, user):
                                     "attrs": {field_ids[k]: v for k, v in r["attrs"].items() if k in field_ids}})}
         note = f"ID {r['old_number']}" if r["old_number"] else f"рядок {r['n']}"
         if not reserve and not emp:
-            note += f"; відповідальний «{r['loanee'] or '—'}» — немає в 1С за поштою"
+            note += f"; відповідальний «{r['loanee'] or '—'}» — немає в 1С ні за поштою, ні за ім'ям"
+        elif how == "name":
+            note += f"; «{r['loanee']}» знайдено в 1С за ім'ям"
         pairs.append((row, assets._event("imported", user, dept, emp_name, f"Перенесено з попереднього обліку: {note}",
                                          today, ref=batch)))
     assets.store().add_many(pairs)

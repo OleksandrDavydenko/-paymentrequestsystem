@@ -690,7 +690,7 @@ def import_check(token, *, context):
         choices = {t["file"]: {"name": " ".join((f.get(f"type-name-{i}") or "").split())[:asset_dicts.NAME_MAX],
                                "code": f.get(f"type-code-{i}") or ""}
                    for i, t in enumerate(info["types"])}
-        dept_map = {name: _department(f.get(f"dep-{i}")) or "" for i, (name, _) in enumerate(info["departments"])}
+        dept_map = {name: _department(f.get(f"dep-{i}")) or "" for i, (name, _, _) in enumerate(info["departments"])}
         if info["previous"] and not f.get("again"):
             error = (f"У реєстрі вже є перенесені активи ({info['previous']} од.). Щоб перенести ще раз, позначте "
                      "«Так, перенести ще раз» — інакше одиниці задвояться")

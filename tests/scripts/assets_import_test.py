@@ -55,6 +55,12 @@ ROWS = [
      "402х670х450", "", "", "Grey", E2["email"], "Панько", "210/A"],
     ["3500001", "Iphone 13", "Phone", "Head office", "Nobody Two", "", "1", "", "", "", "30000", "", "F2T5A23", "",
      "35 716782 530903 8", "", "", "", "ФТП", ""],
+    ["3600001", "Монітор Dell", "Monitor", "Head office", "Iryna Petrenko", "", "1", "", "", "", "5000", "", "SNM1", "", "",
+     "", "", "", "", ""],
+    ["3600002", "Стіл", "Table", "Head office", "Andriy Melnik", "", "2", "", "", "", "3000", "", "", "", "", "", "Brown",
+     "", "", ""],
+    ["3600003", "Стілець", "Chair", "Head office", "Unknown Person", "", "2", "", "", "Sales", "1000", "", "", "", "", "",
+     "", "", "", ""],
     ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""],
     ["9999", "", "Laptop", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""],
 ]
@@ -88,8 +94,23 @@ DATA = xlsx([HEAD] + ROWS)
 check("excel dates", xlsx_read.excel_date("45716") == date(2025, 2, 28) and xlsx_read.excel_date("28.02.2025") == date(2025, 2, 28)
       and xlsx_read.excel_date("") is None)
 parsed = asset_import.parse(DATA)
-check("parse: data sheet found, empty and nameless rows skipped", parsed["sheet"] == "Дані" and len(parsed["rows"]) == 6
-      and parsed["skipped"] == [9])
+check("parse: data sheet found, empty and nameless rows skipped", parsed["sheet"] == "Дані" and len(parsed["rows"]) == 9
+      and parsed["skipped"] == [12])
+
+# ---------- працівник за ім'ям (у файлі латиницею, без пошти), стаття за назвою групи
+check("transliteration and spellings", asset_import.translit("Красноштан Олександр") == "krasnoshtan oleksandr"
+      and asset_import._name_pair("Таранущенко Ярослав Іванович", True) == asset_import._name_pair("Yaroslav Taranuschenko", False)
+      and asset_import._name_pair("Шишова Вікторія", True) == asset_import._name_pair("Viktoriya Shyshova", False))
+people = asset_import.People()
+find = lambda name, email="": people.find({"email": email, "loanee": name})
+check("employee by name: exact, other spelling, wrong e-mail, unknown",
+      find("Iryna Petrenko")[0]["guid"] == "EMP-IP" and find("Andriy Melnik") == (employees.by_email("a.melnyk@ftpua.com"), "name")
+      and find("Olena Bondar", "wrong@ftpua.com")[1] == "name" and find("Unknown Person") == (None, None)
+      and find("Petrenko")[0] is None)
+OPTS = [{"value": "A", "label": "Оргтехніка — з розподілом A · пряма B", "codes": ["A", "B"]},
+        {"value": "C", "label": "C — Мебель і аксесуари", "codes": ["C"]}]
+check("item guessed by the group name", asset_import.guess_item("Laptop", OPTS) == "A"
+      and asset_import.guess_item("Chair", OPTS) == "C" and asset_import.guess_item("Warehouse equipment", OPTS) == "")
 r0 = parsed["rows"][0]
 check("parse: values", r0["old_number"] == "3374054" and r0["price"] == Decimal("35000.00") and r0["purchased"] == date(2025, 9, 29)
       and r0["email"] == E1["email"] and r0["room"] == "108" and parsed["rows"][1]["serial"] == ""
@@ -107,13 +128,15 @@ check("upload -> check page", r.status_code == 302 and "/assets/import/" in r.he
 check_url = r.headers["Location"]
 html = page(check_url)
 check("check page: nothing written yet", not assets.list_assets() and not asset_dicts.types()
-      and "Нічого ще не записано" in html and "6 од." in html)
+      and "Нічого ще не записано" in html and "9 од." in html)
 check("check page: report", "Ноутбук" in html and "Аксесуар" in html and "Кондиціонери й очищувачі повітря" in html
-      and "Nobody Known — 1" in html and "Nobody Two — 1" in html and "Head office (4)" in html)
+      and "Nobody Known — 1" in html and "Nobody Two — 1" in html and "Head office (7)" in html
+      and "Знайдено в 1С за ім'ям" in html and "Iryna Petrenko" in html)
 info = asset_import.analyze(parsed)
-check("analyze: employees, reserve, no price, duplicate ids", info["employees_found"] == 3 and info["reserve"] == 1
-      and info["missing_total"] == 2 and info["no_price"] == 2 and info["dup_ids"] == 1 and info["dup_rows"] == 2
-      and info["departments"] == [("HR", 1)] and info["no_department"] == 1)
+check("analyze: employees (by e-mail and by name), reserve, no price, duplicate ids", info["employees_found"] == 5
+      and info["by_name_total"] == 2 and info["reserve"] == 1 and info["missing_total"] == 3 and info["no_price"] == 2
+      and info["dup_ids"] == 1 and info["dup_rows"] == 2 and info["no_department"] == 1)
+check("department suggested from colleagues with the same Department", info["departments"] == [("HR", 1, ""), ("Sales", 1, E1["department"])])
 types = [t["file"] for t in info["types"]]
 
 def form(**extra):
@@ -122,6 +145,7 @@ def form(**extra):
         data[f"type-name-{i}"] = t["name"]
         data[f"type-code-{i}"] = FURN if t["file"] == "Cabinet" else IT
     data["dep-0"] = dep
+    data["dep-1"] = E1["department"]
     data.update(extra)
     return data
 
@@ -129,7 +153,7 @@ html = post(check_url, {**form(), "type-code-0": ""})
 check("type without an item is refused", "виберіть статтю" in html and not assets.list_assets())
 html = post(check_url, form())
 units = assets.list_assets()
-check("imported: 6 units with own numbers", len(units) == 6 and "Перенесено 6 од." in html and not sent)
+check("imported: 9 units with own numbers", len(units) == 9 and "Перенесено 9 од." in html and not sent)
 by_old = {}
 for a in units:
     by_old.setdefault(a["old_number"], []).append(a)
@@ -152,6 +176,10 @@ check("not in 1C: name kept, department from the mapping, estimate -> current va
       and lamp["employee_name"] == "Nobody Known" and lamp["department"] == dep and Decimal(lamp["current_value"]) == Decimal("4000")
       and lamp["current_currency"] == "UAH" and assets.attrs_of(lamp) == {F["Спосіб оплати"]["id"]: "Готівка"})
 phone = by_old["3500001"][0]
+mon, chair = by_old["3600001"][0], by_old["3600003"][0]
+check("found by name: employee and department from 1C, noted in the history", mon["employee"] == "EMP-IP"
+      and "знайдено в 1С за ім'ям" in assets.events_of(mon["id"])[0]["comment"]
+      and chair["employee"] is None and chair["department"] == E1["department"])
 check("phone: IMEI field, no department in the file", assets.attrs_of(phone)[F["IMEI"]["id"]] == "35 716782 530903 8"
       and phone["department"] is None and phone["employee_name"] == "Nobody Two")
 check("dictionaries created", set(T) >= {"Ноутбук", "Аксесуар", "Тумби й стелажі", "Телефон", "Кондиціонери й очищувачі повітря"}
@@ -173,18 +201,18 @@ check("card: imported, old number", "перенесено з попереднь�
 r = c.post("/assets/import", data={"file": (io.BytesIO(DATA), "Loanee.xlsx")}, content_type="multipart/form-data")
 again_url = r.headers["Location"]
 html = post(again_url, form())
-check("second import needs a confirmation", "Так, перенести ще раз" in html and len(assets.list_assets()) == 6)
+check("second import needs a confirmation", "Так, перенести ще раз" in html and len(assets.list_assets()) == 9)
 check("used file is gone", "уже перенесено" in page(check_url))
 
 # ---------- відкат: лише одиниці без подальших дій
 c.post("/assets/op/move", data={"ids": [lap["id"]], "department": dep, "on": clock.today().isoformat()})
 batches = asset_import.batches()
-check("batches listed", len(batches) == 1 and batches[0]["count"] == 6 and "Проведені перенесення" in page("/assets/import"))
+check("batches listed", len(batches) == 1 and batches[0]["count"] == 9 and "Проведені перенесення" in page("/assets/import"))
 html = post(f"/assets/import/rollback/{batches[0]['batch']}", {})
-check("rollback needs a confirmation", "Підтвердьте відкат" in html and len(assets.list_assets()) == 6)
+check("rollback needs a confirmation", "Підтвердьте відкат" in html and len(assets.list_assets()) == 9)
 html = post(f"/assets/import/rollback/{batches[0]['batch']}", {"confirm": "1"})
 left = assets.list_assets()
-check("rollback: untouched removed, the moved laptop kept", "прибрано 5 од." in html and "лишилось 1 од." in html
+check("rollback: untouched removed, the moved laptop kept", "прибрано 8 од." in html and "лишилось 1 од." in html
       and [a["id"] for a in left] == [lap["id"]])
 
 print("ALL OK" if ok else "SOME FAILED")

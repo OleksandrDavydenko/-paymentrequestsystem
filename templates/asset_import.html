@@ -23,7 +23,8 @@
   </form>
   <ul class="muted as-import-rules">
     <li>Кожна одиниця отримає власний МА-номер; ID з файлу стане «Старим інв. номером» — за ним працює пошук.</li>
-    <li>Працівника шукаємо в 1С за поштою (Loanee email), відділ — з його картки; «Reserve» — у резерв.</li>
+    <li>Працівника шукаємо в 1С за поштою (Loanee email), а без пошти — за ім'ям і прізвищем; відділ — з його картки;
+      «Reserve» — у резерв.</li>
     <li>Пороги МШП / ОЗ не застосовуються, листи працівникам не надсилаються. Амортизація не переноситься.</li>
   </ul>
 
@@ -33,7 +34,7 @@
     Нічого ще не записано — перевірте й натисніть «Перенести».</p>
 
   <div class="as-import-stats">
-    <div><strong>{{ info.employees_found }}</strong><span>працівників знайдено в 1С за поштою{% if info.dismissed %} (звільнених: {{ info.dismissed }}){% endif %}</span></div>
+    <div><strong>{{ info.employees_found }}</strong><span>од. закріплено за працівниками з 1С{% if info.by_name_total %} (за ім'ям — {{ info.by_name_total }}){% endif %}{% if info.dismissed %}; звільнених: {{ info.dismissed }}{% endif %}</span></div>
     <div><strong>{{ info.reserve }}</strong><span>у резерв (Reserve)</span></div>
     <div class="{{ 'is-warn' if info.missing_total }}"><strong>{{ info.missing_total }}</strong><span>відповідальних немає в 1С — ім'я лишиться текстом</span></div>
     <div><strong>{{ info.no_price }}</strong><span>без ціни закупівлі (категорія «—»)</span></div>
@@ -57,7 +58,8 @@
           {% if t.existing %}<div class="muted as-sub">уже є в довіднику</div>{% endif %}</td>
         <td data-label="Стаття"><select name="type-code-{{ i }}" aria-label="Стаття" class="{{ 'invalid' if f and not v_code }}">
           <option value="">— виберіть —</option>
-          {% for o in item_options %}<option value="{{ o.value }}" {{ 'selected' if v_code in o.codes }}>{{ o.label }}</option>{% endfor %}</select></td>
+          {% for o in item_options %}<option value="{{ o.value }}" {{ 'selected' if v_code in o.codes }}>{{ o.label }}</option>{% endfor %}</select>
+          {% if not f and t.guessed and t.code %}<div class="muted as-sub">підібрано за назвою — перевірте</div>{% endif %}</td>
         <td data-label="Поля">{{ t.fields | join(', ') if t.fields else '—' }}</td>
       </tr>
       {% endfor %}
@@ -66,20 +68,31 @@
   </div>
   {% if not codes %}<p class="err">Немає статей з активами — спершу позначте їх у «Налаштування → Активи».</p>{% endif %}
 
+  {% if info.by_name %}
+  <details class="as-import-missing"><summary>Знайдено в 1С за ім'ям і прізвищем, бо в файлі немає пошти чи вона інша ({{ info.by_name | length }})</summary>
+    <div class="table-wrap">
+    <table class="stack as-import-names">
+      <thead><tr><th>У файлі</th><th>У 1С</th><th class="num">Од.</th></tr></thead>
+      <tbody>{% for a, b, n in info.by_name %}<tr><td data-label="У файлі">{{ a }}</td><td data-label="У 1С">{{ b }}</td><td data-label="Од." class="num">{{ n }}</td></tr>{% endfor %}</tbody>
+    </table>
+    </div></details>
+  {% endif %}
+
   {% if info.departments or info.no_department %}
   <h2>Відділ для тих, кого немає в 1С</h2>
-  <p class="muted as-hint">{{ info.missing_total }} од. закріплено за людьми, яких не знайдено в 1С за поштою. Їхній відділ —
-    з колонки Department файлу: виберіть відповідний відділ 1С (або лишіть порожнім — без відділу).
+  <p class="muted as-hint">{{ info.missing_total }} од. закріплено за людьми, яких не знайдено в 1С ні за поштою, ні за ім'ям. Їхній
+    відділ — з колонки Department файлу: підставлено відділ 1С, у якому найчастіше працюють знайдені люди з тим самим
+    Department; перевірте або виберіть інший (порожньо — без відділу).
     {% if info.no_department %}Без Department у файлі: {{ info.no_department }} од.{% endif %}</p>
   {% if info.departments %}
   <div class="table-wrap">
   <table class="stack as-import-deps">
     <thead><tr><th>Department у файлі</th><th class="num">Од.</th><th>Відділ 1С</th></tr></thead>
     <tbody>
-      {% for name, n in info.departments %}{% set i = loop.index0 %}
+      {% for name, n, guess in info.departments %}{% set i = loop.index0 %}{% set v_dep = f['dep-' ~ i] if f else guess %}
       <tr><td data-label="У файлі">{{ name }}</td><td data-label="Од." class="num">{{ n }}</td>
         <td data-label="Відділ 1С"><select name="dep-{{ i }}" aria-label="Відділ 1С"><option value="">— без відділу —</option>
-          {% for x in departments %}<option value="{{ x.code }}" {{ 'selected' if f and f['dep-' ~ i] == x.code }}>{{ x.name }}</option>{% endfor %}</select></td></tr>
+          {% for x in departments %}<option value="{{ x.code }}" {{ 'selected' if v_dep == x.code }}>{{ x.name }}</option>{% endfor %}</select></td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -87,8 +100,8 @@
   {% endif %}
   <details class="as-import-missing"><summary>Кого не знайдено в 1С ({{ info.missing | length }})</summary>
     <p class="muted">{% for name, n in info.missing %}{{ name }} — {{ n }}{{ '; ' if not loop.last }}{% endfor %}</p>
-    <p class="muted as-sub">Пошта порожня або інша, ніж у картці співробітника 1С. Після перенесення працівника можна
-      вибрати дією «Перемістити».</p></details>
+    <p class="muted as-sub">Ні пошти, ні збігу імені з 1С (можливо, інше написання або людини немає в довіднику). Після
+      перенесення працівника можна вибрати дією «Перемістити».</p></details>
   {% endif %}
 
   <h2>Довідники</h2>
