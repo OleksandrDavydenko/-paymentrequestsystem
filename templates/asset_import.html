@@ -57,7 +57,7 @@
           {% if t.existing %}<div class="muted as-sub">уже є в довіднику</div>{% endif %}</td>
         <td data-label="Стаття"><select name="type-code-{{ i }}" aria-label="Стаття" class="{{ 'invalid' if f and not v_code }}">
           <option value="">— виберіть —</option>
-          {% for c in codes %}<option value="{{ c }}" {{ 'selected' if v_code == c }}>{{ c }} — {{ item_name(c) }}</option>{% endfor %}</select></td>
+          {% for o in item_options %}<option value="{{ o.value }}" {{ 'selected' if v_code in o.codes }}>{{ o.label }}</option>{% endfor %}</select></td>
         <td data-label="Поля">{{ t.fields | join(', ') if t.fields else '—' }}</td>
       </tr>
       {% endfor %}

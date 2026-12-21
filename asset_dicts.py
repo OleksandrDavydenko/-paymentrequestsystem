@@ -92,6 +92,46 @@ def find(items, name):
     return next((x for x in items if _clean_name(x["name"]).lower() == key), None)
 
 
+def item_options(codes):
+    """Статті з активами для вибору статті типу, варіанти однієї статті — одним пунктом: «Оргтехніка — з розподілом
+    00000046 · пряма 00000109 · позапланова CR000018». Варіанти — група статей («Налаштування → Групи статей»),
+    а без збереженої групи — спільна назва без дужок у кінці («Оргтехніка (прямий)» → «оргтехніка»).
+    [{"value": стаття-представник (з розподілом, інакше пряма, інакше позапланова), "label", "codes": усі варіанти}]."""
+    import expense_items
+    import item_groups
+    items = expense_items.get_map()
+    saved = item_groups.by_code()
+    order = {r: i for i, r in enumerate(item_groups.ROLES)}
+
+    def role(code):
+        if code in saved:
+            return item_groups.role(code)
+        return item_groups.guess_role(items.get(code) or {"name": code})
+
+    buckets = {}
+    for code in sorted(set(codes or [])):
+        g = saved.get(code)
+        key = ("g", g.get("allocated") or g.get("direct") or g.get("unplanned")) if g else \
+            ("n", item_groups.base_name((items.get(code) or {}).get("name") or code))
+        buckets.setdefault(key, []).append(code)
+    out = []
+    for cs in buckets.values():
+        cs.sort(key=lambda c: (order[role(c)], c))
+        name = (items.get(cs[0]) or {}).get("name") or cs[0]
+        if len(cs) == 1:
+            label = f"{cs[0]} — {name}"
+        else:
+            title = item_groups._TAIL.sub("", name).strip() or name
+            label = f"{title} — " + " · ".join(f"{item_groups.ROLE_LABELS[role(c)]} {c}" for c in cs)
+        out.append({"value": cs[0], "label": label, "codes": cs})
+    return sorted(out, key=lambda o: o["label"].lower())
+
+
+def option_of(code, options):
+    """Пункт item_options, до якого належить стаття (або None)."""
+    return next((o for o in options if code in o["codes"]), None) if code else None
+
+
 def type_fields(type_id):
     """Поля типу в порядку довідника типу (архівні поля пропускаються)."""
     t = by_id(types()).get(type_id)

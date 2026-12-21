@@ -30,7 +30,8 @@ for uid, roles in (("ini@ftpua.com", ["initiator"]), ("cfo@ftpua.com", ["cfo"]),
     user_roles.set_roles(uid, uid, uid.split("@")[0].title(), roles, "t")
 app_settings.set("assets_enabled", True, "t")
 app_settings.set("assets_min_amount", 100, "t")
-app_settings.set("asset_items", {IT: ["it@ftpua.com"], FURN: ["it@ftpua.com"]}, "t")
+app_settings.set("asset_items", {IT: ["it@ftpua.com"], FURN: ["it@ftpua.com"], "05.002": ["it@ftpua.com"],
+                                  "05.012": ["it@ftpua.com"]}, "t")
 dep = next(iter(departments.get_map()))
 today = clock.today()
 
@@ -72,6 +73,20 @@ check("types with own fields and default item", set(T) == {"Ноутбук", "С
       and T["Ноутбук"]["fields"] == [F["IMEI"]["id"], F["Гарантія до"]["id"]] and T["Стіл"]["fields"] == [F["Колір"]["id"]])
 html = page("/assets?tab=dicts")
 check("dictionaries page lists types and fields", "Ноутбук" in html and "IMEI, Гарантія до" in html and "Grey, White, Black" in html)
+
+# ---------- стаття типу: варіанти однієї статті (з розподілом, пряма) — одним пунктом
+opts = asset_dicts.item_options(assets.items())
+rep = asset_dicts.option_of("05.012", opts)
+check("item variants grouped by the name", rep and rep["value"] == "05.002" and rep["codes"] == ["05.002", "05.012"]
+      and "з розподілом 05.002 · пряма 05.012" in rep["label"] and len(opts) == 3)
+html = page("/assets/dicts/type/new")
+check("type page: one option for the variants", html.count('value="05.002"') == 1 and 'value="05.012"' not in html
+      and "з розподілом 05.002 · пряма 05.012" in html)
+post("/assets/dicts/type/new", {"name": "Принтер", "expense_code": "05.002"})
+from web.assets_routes import _type_for_code
+check("type guessed for any variant of its item", _type_for_code("05.012") == asset_dicts.find(asset_dicts.types(), "Принтер")["id"]
+      and _type_for_code("05.002") == _type_for_code("05.012") and _type_for_code(IT) == T["Ноутбук"]["id"])
+check("dictionaries page: the item group label", "з розподілом 05.002 · пряма 05.012" in page("/assets?tab=dicts"))
 
 # ---------- локації й стани
 post("/assets/dicts/locations", {"id": ["", "", ""], "name": ["Head office", "Warehouse 3800", ""]})

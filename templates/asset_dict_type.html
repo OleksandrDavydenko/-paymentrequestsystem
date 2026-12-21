@@ -15,8 +15,10 @@
       <input type="text" id="dt-name" name="name" maxlength="100" value="{{ v_name or '' }}" placeholder="Ноутбук, телефон, стіл…" autocomplete="off"></div>
     <div class="field full"><label for="dt-code">Стаття за замовчуванням</label>
       <div><select id="dt-code" name="expense_code"><option value="">—</option>
-        {% for c in codes %}<option value="{{ c }}" {{ 'selected' if v_code == c }}>{{ c }} — {{ item_name(c) }}</option>{% endfor %}</select>
-      <span class="field-hint">Підставляється, коли актив цього типу додають вручну чи переносять з іншої програми.</span></div></div>
+        {% for o in d.item_options %}<option value="{{ o.value }}" {{ 'selected' if v_code in o.codes }}>{{ o.label }}</option>{% endfor %}</select>
+      <span class="field-hint">Варіанти однієї статті (з розподілом, пряма, позапланова) — одним пунктом. Підставляється,
+        коли актив цього типу додають вручну (там можна вибрати й інший варіант) чи переносять з іншої програми; за нею ж
+        тип підказується при надходженні за заявкою з будь-яким із варіантів.</span></div></div>
   </div>
   <h2 class="as-dict-h">Поля цього типу</h2>
   {% if d.fields %}

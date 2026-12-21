@@ -1,6 +1,6 @@
 // Властивості активу (templates/_asset_props.html): показує лише поля вибраного типу (решта схована й не
 // надсилається), а у формі «Додати вручну» підставляє статтю типу, якщо її ще не вибрано.
-// Дані — <script id="as-type-fields"> {id типу: {fields: [id поля], code: стаття}}.
+// Дані — <script id="as-type-fields"> {id типу: {fields: [id поля], codes: [стаття типу та її варіанти]}}.
 (function () {
   const node = document.getElementById('as-type-fields');
   if (!node) return;
@@ -11,13 +11,14 @@
     let auto = code && !code.value;  // статтю ще не вибирали — підставляємо статтю типу
     if (code) code.addEventListener('change', () => { auto = false; });
     function apply(fromUser) {
-      const t = map[sel.value] || { fields: [], code: '' };
+      const t = map[sel.value] || { fields: [], codes: [] };
       form.querySelectorAll('.as-attr').forEach(el => {
         const on = t.fields.includes(el.dataset.field);
         el.hidden = !on;
         el.querySelectorAll('input, select').forEach(i => { i.disabled = !on; });
       });
-      if (fromUser && code && auto && t.code && [...code.options].some(o => o.value === t.code)) code.value = t.code;
+      const found = code && (t.codes || []).find(c => [...code.options].some(o => o.value === c));
+      if (fromUser && auto && found) code.value = found;
     }
     sel.addEventListener('change', () => apply(true));
     apply(false);

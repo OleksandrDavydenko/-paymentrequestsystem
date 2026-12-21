@@ -18,7 +18,7 @@
       {% for t in d.types | sort(attribute='name') %}
       <tr class="{{ 'as-archived' if t.archived }}">
         <td data-label="Тип">{{ t.name }}{% if t.archived %} <span class="badge grey">архів</span>{% endif %}</td>
-        <td data-label="Стаття">{% if t.expense_code %}<span class="exp-code-chip">{{ t.expense_code }}</span> {{ item_name(t.expense_code) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td data-label="Стаття">{% if t.expense_code %}{{ d.item_label(t.expense_code) or (t.expense_code ~ ' — ' ~ item_name(t.expense_code)) }}{% else %}<span class="muted">—</span>{% endif %}</td>
         <td data-label="Поля">{% for fid in t.fields if fid in d.field_map %}{{ d.field_map[fid].name }}{{ ', ' if not loop.last }}{% else %}<span class="muted">—</span>{% endfor %}</td>
         <td data-label="Активів" class="num">{{ dict_usage.get(('type', t.id), 0) }}</td>
         {% if can_dicts %}<td><a href="{{ url_for('assets.dict_type', type_id=t.id) }}" class="btn btn-sm">Змінити</a></td>{% endif %}

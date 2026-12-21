@@ -120,10 +120,16 @@ def _dicts():
     """Довідники для шаблонів: усі записи (архівні — щоб показати вже вибране) і словники за id."""
     types, fields = asset_dicts.types(), asset_dicts.fields()
     locations, conditions = asset_dicts.locations(), asset_dicts.conditions()
+    options = asset_dicts.item_options(assets.items())
+
+    def codes(code):
+        opt = asset_dicts.option_of(code, options)
+        return opt["codes"] if opt else ([code] if code else [])
     return {"types": types, "fields": fields, "locations": locations, "conditions": conditions,
+            "item_options": options, "item_label": lambda c: (asset_dicts.option_of(c, options) or {}).get("label"),
             "type_map": asset_dicts.by_id(types), "field_map": asset_dicts.by_id(fields),
             "location_map": asset_dicts.by_id(locations), "condition_map": asset_dicts.by_id(conditions),
-            "type_fields": {t["id"]: {"fields": t["fields"], "code": t.get("expense_code") or ""} for t in types}}
+            "type_fields": {t["id"]: {"fields": t["fields"], "codes": codes(t.get("expense_code"))} for t in types}}
 
 
 def _rooms(rows=None):
@@ -352,8 +358,11 @@ def receive(request_id, *, context):
 
 
 def _type_for_code(code):
-    """Тип за замовчуванням для статті: єдиний діючий тип, у якого ця стаття типова; інакше порожньо."""
-    found = [t for t in asset_dicts.active(asset_dicts.types()) if t.get("expense_code") == code]
+    """Тип за замовчуванням для статті: єдиний діючий тип, у якого ця стаття (чи інший її варіант — пряма,
+    позапланова) типова; інакше порожньо."""
+    opt = asset_dicts.option_of(code, asset_dicts.item_options(assets.items()))
+    variants = set(opt["codes"]) if opt else {code}
+    found = [t for t in asset_dicts.active(asset_dicts.types()) if t.get("expense_code") in variants]
     return found[0]["id"] if len(found) == 1 else ""
 
 
@@ -695,7 +704,8 @@ def import_check(token, *, context):
             return redirect(url_for("assets.index", tab="register"))
         flash(error, "error")
     return render_template("asset_import.html", info=info, token=token, f=f if request.method == "POST" else None,
-                           codes=sorted(assets.items()), departments=departments.get_departments(),
+                           codes=sorted(assets.items()), item_options=asset_dicts.item_options(assets.items()),
+                           departments=departments.get_departments(),
                            batches=asset_import.batches(), **_common())
 
 
