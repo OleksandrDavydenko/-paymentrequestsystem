@@ -306,6 +306,19 @@ def _fmt_asset_items(value):
     return "; ".join(f"{code}: {', '.join(emails) or '—'}" for code, emails in sorted((value or {}).items())) or "жодної"
 
 
+def _fmt_asset_dict(value):
+    import asset_dicts
+    return asset_dicts.fmt(value)
+
+
+# Стани активу за замовчуванням (asset_dicts.py) — як в обліку, що вели до PayDesk
+ASSET_CONDITIONS_DEFAULT = [
+    {"id": "c1", "code": "1", "name": "Нове або майже нове", "archived": False},
+    {"id": "c2", "code": "2", "name": "Б/у, але ще придатне", "archived": False},
+    {"id": "c3", "code": "3", "name": "На утилізацію (продаж, благодійність)", "archived": False},
+]
+
+
 def _budget_over_modes():
     import budget
     return budget.OVER_MODES
@@ -437,6 +450,12 @@ _LIST = [
     # {код статті: [пошта відповідальних]} — статті, що передбачають придбання активів (зберігає форма вкладки)
     Setting("asset_items", "Статті з активами й відповідальні", "assets", "json", {}, managed=True,
             fmt=_fmt_asset_items),
+    # Довідники активів (asset_dicts.py): змінюють адміністратор і відповідальні на вкладці «Активи → Довідники»
+    Setting("asset_fields", "Активи: поля", "assets", "json", [], managed=True, fmt=_fmt_asset_dict),
+    Setting("asset_types", "Активи: типи", "assets", "json", [], managed=True, fmt=_fmt_asset_dict),
+    Setting("asset_locations", "Активи: локації", "assets", "json", [], managed=True, fmt=_fmt_asset_dict),
+    Setting("asset_conditions", "Активи: стани", "assets", "json", ASSET_CONDITIONS_DEFAULT, managed=True,
+            fmt=_fmt_asset_dict),
     # ---- Заявка
     # Номер заявки для людей (request_numbers.py): префікс і нулі — лише показ, у базі номер той самий
     Setting("request_prefix", "Префікс номера заявки", "request", "text", ""),

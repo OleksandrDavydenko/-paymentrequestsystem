@@ -2,11 +2,12 @@
 
 {% block title %}{{ inv(a.id) }} · {{ a.name }}{% endblock %}
 
+{% import "_asset_props.html" as ap with context %}
 {% block content %}
 <div class="card assets-page">
   <div class="toolbar">
     <h1 style="margin:0">{{ inv(a.id) }} · {{ a.name }}</h1>
-    <span class="badge {{ 'blue' if category == 'fa' else 'grey' }}" title="{{ CATEGORY_HINTS[category] }}">{{ CATEGORIES[category] }}</span>
+    {% if category %}<span class="badge {{ 'blue' if category == 'fa' else 'grey' }}" title="{{ CATEGORY_HINTS[category] }}">{{ CATEGORIES[category] }}</span>{% endif %}
     <span class="badge {{ STATUS_COLORS[a.status] }}">{{ STATUSES[a.status] }}</span>
     <span class="spacer"></span>
     <a href="{{ url_for('assets.index', tab='register') }}" class="btn btn-sm">До реєстру</a>
@@ -34,7 +35,8 @@
   {% endif %}
   <dl class="as-facts">
     <dt>Стаття</dt><dd><span class="exp-code-chip">{{ a.expense_code }}</span> {{ item_name(a.expense_code) }}</dd>
-    <dt>Первісна вартість</dt><dd>{{ amoney(a.unit_cost) }} {{ a.currency }}{% if a.currency != cur and cost is not none %}
+    {{ ap.facts(a, attrs) }}
+    <dt>Первісна вартість</dt><dd>{% if a.unit_cost is none %}<span class="muted">невідома</span>{% else %}{{ amoney(a.unit_cost) }} {{ a.currency }}{% endif %}{% if a.currency != cur and cost is not none %}
       <span class="muted">≈ {{ amoney(cost) }} {{ cur }} за курсом 1С на дату надходження</span>{% endif %}</dd>
     <dt>Поточна вартість</dt><dd>{% if a.current_value is not none %}{{ amoney(a.current_value) }} {{ a.current_currency }}
       {% if a.current_currency != cur and cost_now is not none %}<span class="muted">≈ {{ amoney(cost_now) }} {{ cur }}</span>{% endif %}
@@ -42,15 +44,23 @@
     <dt>Відділ</dt><dd>{{ dept_name(a.department) if a.department else ('у резерві' if a.status == 'reserve' else '—') }}</dd>
     <dt>Працівник</dt><dd>{{ a.employee_name or '—' }}</dd>
     <dt>Надійшло</dt><dd>{{ a.received_on | d }} · {{ a.received_by_name or a.received_by }}
-      {% if req %} · заявка {% if can_view_request %}<a href="{{ url_for('requests.request_card', request_id=req.id) }}">№ {{ reqno(req.number) }}</a>{% else %}№ {{ reqno(req.number) }}{% endif %}{% else %} · додано вручну{% endif %}</dd>
+      {% if req %} · заявка {% if can_view_request %}<a href="{{ url_for('requests.request_card', request_id=req.id) }}">№ {{ reqno(req.number) }}</a>{% else %}№ {{ reqno(req.number) }}{% endif %}{% elif a.source == 'import' %} · перенесено з попереднього обліку{% else %} · додано вручну{% endif %}</dd>
     {% if a.inventory_on %}<dt>Інвентаризація</dt><dd>{{ a.inventory_on | d }}</dd>{% endif %}
     {% if a.status == 'written_off' %}<dt>Списано</dt><dd>{{ a.disposed_on | d }} · {{ a.disposed_reason }}</dd>{% endif %}
     {% if a.note and not can_note %}<dt>Примітка</dt><dd class="as-note-text">{{ a.note }}</dd>{% endif %}
     {% if a.onec_state %}<dt>1С</dt><dd>{{ a.onec_state }}{% if a.onec_ref %} · {{ a.onec_ref }}{% endif %}</dd>{% endif %}
   </dl>
   {% if can_note %}
+  <details class="as-props-edit" id="as-props">
+    <summary>✎ Змінити властивості: тип, стан, місце, номери{% if d.fields %}, поля типу{% endif %}</summary>
+    <form method="post" action="{{ url_for('assets.props', asset_id=a.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-grid">{{ ap.fields(pv) }}</div>
+      <div class="as-actions"><button type="submit" class="btn btn-sm btn-primary">Зберегти властивості</button>
+        <span class="muted">Що змінилося — потрапить в історію активу.</span></div>
+    </form>
+  </details>
   <form method="post" action="{{ url_for('assets.note', asset_id=a.id) }}" class="as-note-form" id="as-note"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label for="as-note-text"><strong>Примітка</strong> <span class="muted">— серійний номер, стан, де стоїть, що з ним робили…
+    <label for="as-note-text"><strong>Примітка</strong> <span class="muted">— комплектація, що з ним робили…
       Кожна зміна потрапляє в історію.</span></label>
     <textarea id="as-note-text" name="note" rows="3" maxlength="{{ NOTE_MAX }}">{{ a.note or '' }}</textarea>
     <div><button type="submit" class="btn btn-sm">Зберегти примітку</button></div>
@@ -62,8 +72,9 @@
     <li><span class="muted">{{ e.event_on | d if e.event_on else e.at | d }}</span> · <strong>{{ EVENTS.get(e.action, e.action) }}</strong>
       {% if e.action in ('moved', 'received', 'manual') %}{% if e.department %} → {{ dept_name(e.department) }}{% endif %}{% if e.employee_name %} · {{ e.employee_name }}{% endif %}{% endif %}
       {% if e.value is not none %} · {{ amoney(e.value) }} {{ e.currency }}{% endif %}
-      {% if e.ref %} · <a href="{{ url_for('assets.inventory_card', inventory_id=e.ref) }}">інвентаризація № {{ e.ref }}</a>{% endif %}
-      <div class="muted as-sub">{{ e.user_name }} · записано {{ e.at | dt }}{% if e.comment and not e.ref %} · {{ e.comment }}{% endif %}</div></li>
+      {% set inv_ref = e.ref and e.action in ('inv_found', 'inv_missing') %}
+      {% if inv_ref %} · <a href="{{ url_for('assets.inventory_card', inventory_id=e.ref) }}">інвентаризація № {{ e.ref }}</a>{% endif %}
+      <div class="muted as-sub">{{ e.user_name }} · записано {{ e.at | dt }}{% if e.comment and not inv_ref %} · {{ e.comment }}{% endif %}</div></li>
     {% endfor %}
   </ul>
 </div>

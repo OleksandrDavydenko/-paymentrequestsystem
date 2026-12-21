@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{# Поле активу (asset_dicts.save_field): назва, вид, варіанти списку (по одному в рядку). #}
+
+{% block title %}{{ rec.name if rec else 'Нове поле' }} · поля активів{% endblock %}
+
+{% block content %}
+{% set v_name = f.name if f else (rec.name if rec else '') %}
+{% set v_kind = f.kind if f else (rec.kind if rec else 'text') %}
+{% set v_opts = f.options if f else ((rec.options | join('\n')) if rec else '') %}
+{% set v_arch = (f.archived if f else (rec.archived if rec else False)) %}
+<form method="post" class="card assets-page as-dict-edit" novalidate><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="toolbar"><h1 style="margin:0">{{ 'Поле: ' ~ rec.name if rec else 'Нове поле' }}</h1></div>
+  <div class="form-grid">
+    <div class="field full"><label for="df-name" class="req">Назва</label>
+      <input type="text" id="df-name" name="name" maxlength="100" value="{{ v_name or '' }}" placeholder="IMEI, колір, процесор…" autocomplete="off"></div>
+    <div class="field full"><label for="df-kind" class="req">Вид</label>
+      <div><select id="df-kind" name="kind">{% for k, label in KINDS.items() %}<option value="{{ k }}" {{ 'selected' if v_kind == k }}>{{ label }}</option>{% endfor %}</select>
+      <span class="field-hint">Список — вибір з варіантів нижче; число й дата перевіряються при збереженні.</span></div></div>
+    <div class="field full" id="df-options-row"><label for="df-options">Варіанти списку</label>
+      <div><textarea id="df-options" name="options" rows="6" placeholder="По одному в рядку">{{ v_opts or '' }}</textarea>
+      <span class="field-hint">Прибраний варіант лишається в активах, що вже його мають.</span></div></div>
+  </div>
+  {% if rec %}<label class="as-inline"><input type="checkbox" name="archived" value="1" {{ 'checked' if v_arch }}> В архіві — сховати з форм (заповнені значення лишаються в картках)</label>{% endif %}
+  <div class="as-actions">
+    <a href="{{ url_for('assets.index', tab='dicts') }}#dict-fields" class="btn">Скасувати</a>
+    <button type="submit" class="btn btn-primary">Зберегти</button>
+  </div>
+</form>
+<script>
+(function () {  // варіанти — лише для списку
+  const kind = document.getElementById('df-kind'), row = document.getElementById('df-options-row');
+  const apply = () => { row.hidden = kind.value !== 'list'; };
+  kind.addEventListener('change', apply); apply();
+})();
+</script>
+{% endblock %}

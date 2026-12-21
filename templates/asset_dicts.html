@@ -1,0 +1,89 @@
+{# Вкладка «Активи → Довідники» (asset_dicts.py): типи (зі своїми полями й статтею), поля, локації, стани.
+   Змінюють адміністратор і відповідальні за статтями (can_dicts), решта бачить. dict_usage — скільки активів на запис. #}
+<div class="card assets-page as-dicts">
+  <div class="toolbar">
+    <h1 style="margin:0">Довідники активів</h1>
+    <span class="muted">{% if can_dicts %}змінюють адміністратор і відповідальні за статтями з активами{% else %}лише перегляд — змінюють адміністратор і відповідальні за статтями{% endif %}</span>
+  </div>
+  <p class="muted as-hint">Тип визначає, які поля заповнюють в активі (ноутбук — серійний номер і IMEI, стіл — розмір і
+    колір) і яка стаття підставляється за замовчуванням. Записи не видаляються — їх переносять в архів: на них
+    посилаються активи. Кожна зміна — у журналі змін налаштувань.</p>
+
+  <h2 id="dict-types">Типи активів</h2>
+  {% if d.types %}
+  <div class="table-wrap">
+  <table class="stack as-dict-table">
+    <thead><tr><th>Тип</th><th>Стаття за замовчуванням</th><th>Поля</th><th class="num">Активів</th>{% if can_dicts %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+      {% for t in d.types | sort(attribute='name') %}
+      <tr class="{{ 'as-archived' if t.archived }}">
+        <td data-label="Тип">{{ t.name }}{% if t.archived %} <span class="badge grey">архів</span>{% endif %}</td>
+        <td data-label="Стаття">{% if t.expense_code %}<span class="exp-code-chip">{{ t.expense_code }}</span> {{ item_name(t.expense_code) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td data-label="Поля">{% for fid in t.fields if fid in d.field_map %}{{ d.field_map[fid].name }}{{ ', ' if not loop.last }}{% else %}<span class="muted">—</span>{% endfor %}</td>
+        <td data-label="Активів" class="num">{{ dict_usage.get(('type', t.id), 0) }}</td>
+        {% if can_dicts %}<td><a href="{{ url_for('assets.dict_type', type_id=t.id) }}" class="btn btn-sm">Змінити</a></td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="empty">Типів ще немає{% if can_dicts %} — додайте перший (ноутбук, телефон, стіл…){% endif %}.</p>{% endif %}
+  {% if can_dicts %}<p><a href="{{ url_for('assets.dict_type', type_id='new') }}" class="btn btn-sm btn-primary">+ Новий тип</a></p>{% endif %}
+
+  <h2 id="dict-fields">Поля</h2>
+  <p class="muted as-hint">Загальний список полів, з якого кожен тип вибирає свої. Тип, стан, локація, кабінет, серійний і
+    старий інвентарний номер є в кожного активу — їх тут не додають.</p>
+  {% if d.fields %}
+  <div class="table-wrap">
+  <table class="stack as-dict-table">
+    <thead><tr><th>Поле</th><th>Вид</th><th>Варіанти</th><th>У типах</th><th class="num">Заповнено</th>{% if can_dicts %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+      {% for fl in d.fields | sort(attribute='name') %}
+      <tr class="{{ 'as-archived' if fl.archived }}">
+        <td data-label="Поле">{{ fl.name }}{% if fl.archived %} <span class="badge grey">архів</span>{% endif %}</td>
+        <td data-label="Вид">{{ KINDS[fl.kind] }}</td>
+        <td data-label="Варіанти">{% if fl.kind == 'list' %}{{ fl.options[:8] | join(', ') }}{% if fl.options | length > 8 %} … ще {{ fl.options | length - 8 }}{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td data-label="У типах">{% for t in d.types if fl.id in t.fields %}{{ t.name }}{{ ', ' if not loop.last }}{% else %}—{% endfor %}</td>
+        <td data-label="Заповнено" class="num">{{ dict_usage.get(('field', fl.id), 0) }}</td>
+        {% if can_dicts %}<td><a href="{{ url_for('assets.dict_field', field_id=fl.id) }}" class="btn btn-sm">Змінити</a></td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="empty">Полів ще немає{% if can_dicts %} — наприклад, IMEI, колір, розмір, процесор{% endif %}.</p>{% endif %}
+  {% if can_dicts %}<p><a href="{{ url_for('assets.dict_field', field_id='new') }}" class="btn btn-sm btn-primary">+ Нове поле</a></p>{% endif %}
+
+  {% for key, title, items in (('locations', 'Локації', d.locations), ('conditions', 'Стани', d.conditions)) %}
+  <h2 id="dict-{{ key }}">{{ title }}</h2>
+  {% if key == 'locations' %}<p class="muted as-hint">Офіси, склади, філії. Кабінет вказують в активі вільним текстом.</p>
+  {% else %}<p class="muted as-hint">Стан майна (не плутати зі станом у реєстрі — в експлуатації, у резерві, списано).</p>{% endif %}
+  <form method="post" action="{{ url_for('assets.dict_simple', key=key) }}" class="as-dict-simple"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="table-wrap">
+    <table class="stack as-dict-table">
+      <thead><tr>{% if key == 'conditions' %}<th>Код</th>{% endif %}<th>Назва</th><th class="num">Активів</th><th>В архіві</th></tr></thead>
+      <tbody>
+        {% for x in items %}
+        <tr class="{{ 'as-archived' if x.archived }}">
+          <input type="hidden" name="id" value="{{ x.id }}">
+          {% if key == 'conditions' %}<td data-label="Код">{% if can_dicts %}<input type="text" name="code" value="{{ x.code }}" maxlength="10" class="as-dict-code" aria-label="Код">{% else %}{{ x.code }}{% endif %}</td>{% endif %}
+          <td data-label="Назва">{% if can_dicts %}<input type="text" name="name" value="{{ x.name }}" maxlength="100" aria-label="Назва">{% else %}{{ x.name }}{% endif %}</td>
+          <td data-label="Активів" class="num">{{ dict_usage.get((key[:-1], x.id), 0) }}</td>
+          <td data-label="В архіві">{% if can_dicts %}<input type="checkbox" name="archived-{{ x.id }}" value="1" {{ 'checked' if x.archived }} aria-label="В архіві">{% else %}{{ 'так' if x.archived else '' }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+        {% if can_dicts %}{% for _ in range(3) %}
+        <tr class="as-dict-new">
+          <input type="hidden" name="id" value="">
+          {% if key == 'conditions' %}<td data-label="Код"><input type="text" name="code" maxlength="10" class="as-dict-code" aria-label="Код"></td>{% endif %}
+          <td data-label="Назва"><input type="text" name="name" maxlength="100" placeholder="{{ 'Нова локація' if key == 'locations' else 'Новий стан' }}" aria-label="Назва"></td>
+          <td></td><td></td>
+        </tr>
+        {% endfor %}{% endif %}
+      </tbody>
+    </table>
+    </div>
+    {% if can_dicts %}<button type="submit" class="btn btn-sm btn-primary">Зберегти {{ title | lower }}</button>{% endif %}
+  </form>
+  {% endfor %}
+</div>

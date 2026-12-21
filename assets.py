@@ -14,6 +14,7 @@
     порогу, ще не передані в 1С, стають ОЗ. Передані в 1С (етап 3) мають зафіксовану категорію (колонка category).
 Сховище реєстру — таблиці assets і asset_events; у тестовому режимі й без бази — у пам'яті (як платежі з 1С).
 """
+import json
 import re
 import threading
 import uuid
@@ -24,6 +25,7 @@ from decimal import Decimal, InvalidOperation
 import sqlalchemy as sa
 
 import app_settings
+import asset_dicts
 import clock
 import db_sql
 import departments
@@ -42,11 +44,13 @@ ACTIVE = ("in_use", "reserve", "missing")
 EVENTS = {"received": "Надходження із заявки", "manual": "Додано вручну", "moved": "Переміщення",
           "revalued": "Переоцінка", "written_off": "Списання", "inv_found": "Інвентаризація: є в наявності",
           "inv_missing": "Інвентаризація: не знайдено", "deleted": "Видалено адміністратором",
-          "note": "Примітку змінено", "renamed": "Назву змінено"}
+          "note": "Примітку змінено", "renamed": "Назву змінено", "props": "Властивості змінено",
+          "imported": "Перенесено з попереднього обліку"}
 MANUAL_MODES = {"responsible": "Відповідальні за статтями й адміністратор",
                 "admin": "Лише адміністратор",
                 "off": "Заборонено: активи потрапляють у реєстр лише із заявок"}
-OPS = {"move": "Перемістити", "revalue": "Переоцінити", "writeoff": "Списати", "delete": "Видалити"}
+OPS = {"move": "Перемістити", "place": "Змінити місце чи стан", "revalue": "Переоцінити", "writeoff": "Списати",
+       "delete": "Видалити"}
 MAX_LINES = 50          # рядків активів у заявці
 MAX_QTY = 500           # одиниць в одному рядку (кожна стає рядком реєстру)
 VIEW_ROLES = frozenset({"admin", "cfo"})  # бачать активи всіх статей
@@ -155,6 +159,11 @@ def manual_mode():
     return mode if mode in MANUAL_MODES else "responsible"
 
 
+def can_edit_dicts(email, roles):
+    """Змінювати довідники активів (типи, поля, локації, стани): адміністратор або відповідальний хоч за одну статтю."""
+    return enabled() and ("admin" in roles or bool(items_of(email)))
+
+
 def can_add_manual(code, email, roles):
     """Додати актив вручну за статтею (налаштування «Хто може додавати активи вручну»)."""
     mode = manual_mode()
@@ -220,9 +229,12 @@ def cost_in(asset, cur=None):
 
 
 def category_of(asset):
-    """МШП чи ОЗ: зафіксована (передано в 1С) або за поточним порогом ОЗ. Невідома вартість (немає курсу) — МШП."""
+    """МШП чи ОЗ: зафіксована (передано в 1С) або за поточним порогом ОЗ. Невідома вартість (немає курсу) — МШП;
+    вартості немає зовсім (перенесено з попереднього обліку без ціни) — None."""
     if asset.get("category") in CATEGORIES:
         return asset["category"]
+    if asset.get("unit_cost") is None:
+        return None
     cost = cost_in(asset)
     return "fa" if cost is not None and cost >= fa_threshold() else "mshp"
 
@@ -375,7 +387,12 @@ def remaining(req):
 ASSET_FIELDS = ("name", "expense_code", "request_id", "unit_cost", "currency", "cost_uah", "cost_usd", "cost_eur",
                 "category", "department", "employee", "employee_name", "status", "source", "received_on",
                 "received_at", "received_by", "received_by_name", "onec_state", "onec_ref", "note", "current_value",
-                "current_currency", "current_on", "disposed_on", "disposed_reason", "inventory_on")
+                "current_currency", "current_on", "disposed_on", "disposed_reason", "inventory_on",
+                "asset_type", "location", "room", "condition", "serial_number", "old_number", "attrs")
+# Властивості активу (довідники asset_dicts.py), що змінюються в картці й дією «Змінити місце чи стан»
+PROPS = {"asset_type": "Тип", "location": "Локація", "room": "Кабінет", "condition": "Стан",
+         "serial_number": "Серійний номер", "old_number": "Старий інв. номер"}
+ROOM_MAX, SERIAL_MAX, OLD_NUMBER_MAX = 64, 200, 100
 EVENT_FIELDS = ("at", "user_email", "user_name", "action", "department", "employee_name", "comment", "event_on",
                 "value", "currency", "ref")
 INVENTORY_FIELDS = ("at", "held_on", "user_email", "user_name", "department", "expense_code", "total", "found",
@@ -404,6 +421,35 @@ class _MemoryStore:
                 self.events[aid] = [{**_event_row(event), "asset_id": aid, "seq": 0}]
                 ids.append(aid)
         return ids
+
+    def add_many(self, pairs):
+        """[(запис, подія)] — кожна одиниця зі своєю подією (перенесення з попереднього обліку)."""
+        with self.lock:
+            ids = []
+            for row, event in pairs:
+                aid = self.next_id
+                self.next_id += 1
+                self.assets[aid] = {**{f: row.get(f) for f in ASSET_FIELDS}, "id": aid}
+                self.events[aid] = [{**_event_row(event), "asset_id": aid, "seq": 0}]
+                ids.append(aid)
+        return ids
+
+    def purge(self, ids):
+        """Прибрати одиниці разом з історією (відкат перенесення)."""
+        with self.lock:
+            for aid in ids:
+                self.assets.pop(aid, None)
+                self.events.pop(aid, None)
+
+    def imported_batches(self):
+        with self.lock:
+            found = {}
+            for ev in self.events.values():
+                e = ev[0] if ev else None
+                if e and e["action"] == "imported" and e.get("ref") is not None:
+                    b = found.setdefault(e["ref"], {"batch": e["ref"], "at": e["at"], "by": e["user_name"], "count": 0})
+                    b["count"] += 1
+        return sorted(found.values(), key=lambda b: -b["batch"])
 
     def update(self, changes):
         """[(id, {поле: значення}, подія)] — разом."""
@@ -473,6 +519,32 @@ class _SqlStore:
                 c.execute(self.E.insert().values(**self._nums(_event_row(event)), asset_id=aid, seq=0))
                 ids.append(aid)
         return ids
+
+    def add_many(self, pairs):
+        """[(запис, подія)] — однією транзакцією (перенесення з попереднього обліку: сотні одиниць)."""
+        ids = []
+        with self._eng().begin() as c:
+            for row, event in pairs:
+                aid = c.execute(self.A.insert().values(**self._nums({f: row.get(f) for f in ASSET_FIELDS}))
+                                ).inserted_primary_key[0]
+                c.execute(self.E.insert().values(**self._nums(_event_row(event)), asset_id=aid, seq=0))
+                ids.append(aid)
+        return ids
+
+    def purge(self, ids):
+        with self._eng().begin() as c:
+            for i in range(0, len(ids), 500):  # SQL Server: не більше ~2100 параметрів у запиті
+                chunk = list(ids[i:i + 500])
+                c.execute(self.E.delete().where(self.E.c.asset_id.in_(chunk)))
+                c.execute(self.A.delete().where(self.A.c.id.in_(chunk)))
+
+    def imported_batches(self):
+        E = self.E
+        stmt = (sa.select(E.c.ref, sa.func.min(E.c.at), sa.func.max(E.c.user_name), sa.func.count())
+                .where(E.c.action == "imported", E.c.seq == 0, E.c.ref.isnot(None)).group_by(E.c.ref)
+                .order_by(E.c.ref.desc()))
+        with self._eng().connect() as c:
+            return [{"batch": r[0], "at": r[1], "by": r[2], "count": r[3]} for r in c.execute(stmt)]
 
     def update(self, changes):
         """[(id, {поле: значення}, подія)] — однією транзакцією."""
@@ -586,8 +658,9 @@ def _event(action, user, department=None, employee_name=None, comment="", event_
 
 
 def _rows(name, code, qty, price, cur, department, employee, user, source, request_id=None, received_on=None,
-          note=""):
-    """Записи реєстру; без відділу — «У резерві» (без відділу й працівника, зберігає відповідальний за статтею)."""
+          note="", props=None):
+    """Записи реєстру; без відділу — «У резерві» (без відділу й працівника, зберігає відповідальний за статтею).
+    props — властивості (тип, локація, кабінет, стан, номери, attrs-словник) — однакові для всіх одиниць."""
     now = clock.now()
     reserve = not department
     base = {"name": name[:300], "expense_code": code, "request_id": request_id, "unit_cost": price, "currency": cur,
@@ -595,8 +668,50 @@ def _rows(name, code, qty, price, cur, department, employee, user, source, reque
             "employee": None if reserve else (employee or {}).get("guid"),
             "employee_name": None if reserve else (employee or {}).get("name"),
             "status": "reserve" if reserve else "in_use", "source": source, "received_on": received_on or now.date(), "received_at": now,
-            "received_by": user["email"], "received_by_name": user.get("name") or user["email"], "note": note or ""}
+            "received_by": user["email"], "received_by_name": user.get("name") or user["email"], "note": note or "",
+            **_props_row(props)}
     return [dict(base) for _ in range(qty)]
+
+
+def _props_row(props):
+    """Властивості для колонок: порожні — None, attrs — JSON-рядок (або None)."""
+    props = props or {}
+    row = {k: (props.get(k) or None) for k in PROPS}
+    attrs = {k: v for k, v in (props.get("attrs") or {}).items() if v}
+    row["attrs"] = json.dumps(attrs, ensure_ascii=False, sort_keys=True) if attrs else None
+    return row
+
+
+def attrs_of(asset):
+    """Значення полів типу активу: {id поля: рядок}."""
+    raw = (asset or {}).get("attrs")
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else dict(raw)
+    except (ValueError, TypeError):
+        return {}
+    return {str(k): str(v) for k, v in value.items() if v not in (None, "")} if isinstance(value, dict) else {}
+
+
+def prop_text(key, value):
+    """Значення властивості для людей (назва з довідника за id)."""
+    if not value:
+        return "—"
+    if key == "asset_type":
+        return asset_dicts.name_of(asset_dicts.types(), value) or value
+    if key == "location":
+        return asset_dicts.name_of(asset_dicts.locations(), value) or value
+    if key == "condition":
+        c = asset_dicts.by_id(asset_dicts.conditions()).get(value)
+        return asset_dicts.condition_label(c) if c else value
+    return value
+
+
+def search_text(asset):
+    """Текст для пошуку в реєстрі: назва, працівник, номери, примітка, значення полів."""
+    return " ".join([asset["name"], asset.get("employee_name") or "", inv_label(asset["id"]), asset.get("note") or "",
+                     asset.get("serial_number") or "", asset.get("old_number") or "", *attrs_of(asset).values()])
 
 
 def receive(req, lines, user, note="", close=False):
@@ -619,7 +734,7 @@ def receive(req, lines, user, note="", close=False):
                 continue
             dept, emp = part.get("department"), part.get("employee")
             rows = _rows(ln["name"], req.get("expense_code"), part["qty"], ln["price"], cur, dept, emp, user,
-                         "request", request_id=req["id"], note=note)
+                         "request", request_id=req["id"], note=note, props=ln.get("props"))
             ids = store().add(rows, _event("received", user, dept, (emp or {}).get("name") if dept else None,
                                            f"Заявка № {req.get('number') or req['id']}"
                                            + ("" if dept else " · у резерв")))
@@ -705,9 +820,10 @@ def _notify_assigned(assigned, user, how):
         notifications.send_asset_assigned(email, units, user, how)
 
 
-def add_manual(name, code, qty, price, cur, department, employee, user, received_on, note=""):
+def add_manual(name, code, qty, price, cur, department, employee, user, received_on, note="", props=None):
     """Додати активи вручну (покупки поза заявками, первинне наповнення реєстру). Повертає id створених."""
-    rows = _rows(name, code, qty, price, cur, department, employee, user, "manual", received_on=received_on, note=note)
+    rows = _rows(name, code, qty, price, cur, department, employee, user, "manual", received_on=received_on, note=note,
+                 props=props)
     ids = store().add(rows, _event("manual", user, department, (employee or {}).get("name"), note))
     if department and (employee or {}).get("email"):
         _notify_assigned({employee["email"]: [{"id": i, "name": name, "department": department} for i in ids]}, user,
@@ -725,6 +841,7 @@ def can_operate(asset, op, email, roles):
         return False
     if op == "delete":
         return enabled() and "admin" in roles and asset["status"] != "deleted"
+    # op == "place" (місце чи стан) — як переміщення
     return asset["status"] in ACTIVE and can_manage(asset["expense_code"], email, roles)
 
 
@@ -835,6 +952,44 @@ def rename(assets_, name, user):
     name = " ".join((name or "").split())[:NAME_MAX]
     changes = [(a["id"], {"name": name}, _event("renamed", user, comment=f"«{a['name']}» → «{name}»"))
                for a in assets_ if name and a["name"] != name]
+    if changes:
+        store().update(changes)
+    return len(changes)
+
+
+def props_diff(asset, values):
+    """Що змінюється: (поля для колонок, «Стан: 2 → 3; IMEI: — → 35…»). values — властивості з PROPS і "attrs"
+    (лише передані ключі; attrs — повний словник полів, порожні значення прибирають поле)."""
+    fields, notes = {}, []
+    for key, label in PROPS.items():
+        if key not in values:
+            continue
+        new = values[key] or None
+        if new != (asset.get(key) or None):
+            fields[key] = new
+            notes.append(f"{label}: {prop_text(key, asset.get(key))} → {prop_text(key, new)}")
+    if "attrs" in values:
+        old = attrs_of(asset)
+        new = {k: v for k, v in (values["attrs"] or {}).items() if v}
+        if new != old:
+            fmap = asset_dicts.by_id(asset_dicts.fields())
+            for fid in sorted(set(old) | set(new), key=lambda f: (fmap.get(f) or {}).get("name") or f):
+                if old.get(fid) != new.get(fid):
+                    f = fmap.get(fid)
+                    notes.append(f"{(f or {}).get('name') or fid}: {asset_dicts.show_value(f, old.get(fid)) or '—'} → "
+                                 f"{asset_dicts.show_value(f, new.get(fid)) or '—'}")
+            fields["attrs"] = json.dumps(new, ensure_ascii=False, sort_keys=True) if new else None
+    return fields, "; ".join(notes)
+
+
+def set_props(assets_, values, user, on=None, comment=""):
+    """Змінити властивості (тип, локацію, кабінет, стан, номери, поля типу) одного чи кількох активів. Кожна зміна —
+    подія «Властивості змінено» з тим, що було й що стало. Повертає кількість змінених."""
+    changes = []
+    for a in assets_:
+        fields, text = props_diff(a, values)
+        if fields:
+            changes.append((a["id"], fields, _event("props", user, comment=_join(text, comment), event_on=on)))
     if changes:
         store().update(changes)
     return len(changes)

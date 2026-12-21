@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{# Перенесення реєстру з попередньої програми (asset_import.py): завантаження .xlsx -> зіставлення типів і відділів,
+   звіт -> «Перенести». Унизу — проведені перенесення з відкатом. #}
+
+{% block title %}Перенесення активів з Excel{% endblock %}
+{% block main_class %}wide{% endblock %}
+
+{% block content %}
+<div class="card assets-page as-import">
+  <div class="toolbar">
+    <h1 style="margin:0">Перенесення активів з попередньої програми</h1>
+    <span class="spacer"></span>
+    <a href="{{ url_for('assets.index', tab='register') }}" class="btn btn-sm">До реєстру</a>
+  </div>
+
+  {% if not info %}
+  <p class="muted as-hint">Вивантаження реєстру в Excel (.xlsx): рядок — одна одиниця, колонки ID, Name, Type, Location,
+    Loanee, Loanee email, СТАН, Кабінет, Department, Ціна закупівлі, Оціночна вартість, Date of Purchase, Serial Number,
+    IMEI, Size, Colour, Accessory vendor, Спосіб оплати. Спершу сторінка покаже, що буде перенесено, і нічого не запише.</p>
+  <form method="post" enctype="multipart/form-data" class="as-import-upload"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="file" name="file" accept=".xlsx" required>
+    <button type="submit" class="btn btn-primary" data-loading="Читаю файл…">Перевірити файл</button>
+  </form>
+  <ul class="muted as-import-rules">
+    <li>Кожна одиниця отримає власний МА-номер; ID з файлу стане «Старим інв. номером» — за ним працює пошук.</li>
+    <li>Працівника шукаємо в 1С за поштою (Loanee email), відділ — з його картки; «Reserve» — у резерв.</li>
+    <li>Пороги МШП / ОЗ не застосовуються, листи працівникам не надсилаються. Амортизація не переноситься.</li>
+  </ul>
+
+  {% else %}
+  <form method="post" class="as-import-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p class="as-hint">Аркуш «{{ info.sheet }}»: <strong>{{ info.total }} од.</strong>{% if info.skipped %}, пропущено рядків без назви чи типу: {{ info.skipped | length }}{% endif %}.
+    Нічого ще не записано — перевірте й натисніть «Перенести».</p>
+
+  <div class="as-import-stats">
+    <div><strong>{{ info.employees_found }}</strong><span>працівників знайдено в 1С за поштою{% if info.dismissed %} (звільнених: {{ info.dismissed }}){% endif %}</span></div>
+    <div><strong>{{ info.reserve }}</strong><span>у резерв (Reserve)</span></div>
+    <div class="{{ 'is-warn' if info.missing_total }}"><strong>{{ info.missing_total }}</strong><span>відповідальних немає в 1С — ім'я лишиться текстом</span></div>
+    <div><strong>{{ info.no_price }}</strong><span>без ціни закупівлі (категорія «—»)</span></div>
+    <div><strong>{{ info.dup_rows }}</strong><span>одиниць зі спільним ID ({{ info.dup_ids }} ID) — розбиті групи, це нормально</span></div>
+    <div><strong>{{ info.estimate }}</strong><span>з оціночною вартістю — стане поточною</span></div>
+  </div>
+
+  <h2>Типи активів</h2>
+  <p class="muted as-hint">Назва в PayDesk (можна змінити й пізніше в «Довідниках») і стаття — від неї залежить, хто
+    відповідає за одиниці. Тип, який уже є в довіднику, доповниться полями з файлу.</p>
+  <div class="table-wrap">
+  <table class="stack as-import-types">
+    <thead><tr><th>У файлі</th><th class="num">Од.</th><th>Назва в PayDesk</th><th>Стаття</th><th>Поля з файлу</th></tr></thead>
+    <tbody>
+      {% for t in info.types %}{% set i = loop.index0 %}
+      {% set v_name = f['type-name-' ~ i] if f else t.name %}{% set v_code = f['type-code-' ~ i] if f else t.code %}
+      <tr>
+        <td data-label="У файлі"><div>{{ t.file }}<div class="muted as-sub">{{ t.sample }}</div></div></td>
+        <td data-label="Од." class="num">{{ t.count }}</td>
+        <td data-label="Назва в PayDesk"><input type="text" name="type-name-{{ i }}" value="{{ v_name }}" maxlength="100" aria-label="Назва типу">
+          {% if t.existing %}<div class="muted as-sub">уже є в довіднику</div>{% endif %}</td>
+        <td data-label="Стаття"><select name="type-code-{{ i }}" aria-label="Стаття" class="{{ 'invalid' if f and not v_code }}">
+          <option value="">— виберіть —</option>
+          {% for c in codes %}<option value="{{ c }}" {{ 'selected' if v_code == c }}>{{ c }} — {{ item_name(c) }}</option>{% endfor %}</select></td>
+        <td data-label="Поля">{{ t.fields | join(', ') if t.fields else '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if not codes %}<p class="err">Немає статей з активами — спершу позначте їх у «Налаштування → Активи».</p>{% endif %}
+
+  {% if info.departments or info.no_department %}
+  <h2>Відділ для тих, кого немає в 1С</h2>
+  <p class="muted as-hint">{{ info.missing_total }} од. закріплено за людьми, яких не знайдено в 1С за поштою. Їхній відділ —
+    з колонки Department файлу: виберіть відповідний відділ 1С (або лишіть порожнім — без відділу).
+    {% if info.no_department %}Без Department у файлі: {{ info.no_department }} од.{% endif %}</p>
+  {% if info.departments %}
+  <div class="table-wrap">
+  <table class="stack as-import-deps">
+    <thead><tr><th>Department у файлі</th><th class="num">Од.</th><th>Відділ 1С</th></tr></thead>
+    <tbody>
+      {% for name, n in info.departments %}{% set i = loop.index0 %}
+      <tr><td data-label="У файлі">{{ name }}</td><td data-label="Од." class="num">{{ n }}</td>
+        <td data-label="Відділ 1С"><select name="dep-{{ i }}" aria-label="Відділ 1С"><option value="">— без відділу —</option>
+          {% for x in departments %}<option value="{{ x.code }}" {{ 'selected' if f and f['dep-' ~ i] == x.code }}>{{ x.name }}</option>{% endfor %}</select></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+  <details class="as-import-missing"><summary>Кого не знайдено в 1С ({{ info.missing | length }})</summary>
+    <p class="muted">{% for name, n in info.missing %}{{ name }} — {{ n }}{{ '; ' if not loop.last }}{% endfor %}</p>
+    <p class="muted as-sub">Пошта порожня або інша, ніж у картці співробітника 1С. Після перенесення працівника можна
+      вибрати дією «Перемістити».</p></details>
+  {% endif %}
+
+  <h2>Довідники</h2>
+  <ul class="as-import-dicts">
+    <li>Локації: {% for name, n, known in info.locations %}{{ name }} ({{ n }}){% if not known %} <span class="badge green">нова</span>{% endif %}{{ ', ' if not loop.last }}{% else %}—{% endfor %}</li>
+    <li>Стани: {% for code, n, cond in info.conditions %}{{ code }}{% if cond %} · {{ cond.name }}{% else %} <span class="badge green">новий</span>{% endif %} ({{ n }}){{ ', ' if not loop.last }}{% else %}—{% endfor %}</li>
+    {% for label, values in info.options.items() %}<li>{{ label }} — нові варіанти: {{ values | join(', ') }}</li>{% endfor %}
+  </ul>
+
+  {% if info.previous %}
+  <label class="as-import-again"><input type="checkbox" name="again" value="1" {{ 'checked' if f and f.again }}>
+    <span><strong>Так, перенести ще раз</strong> — у реєстрі вже є {{ info.previous }} перенесених од.; повторне перенесення
+      їх задвоїть (спершу відкотіть попереднє, якщо переносите виправлений файл).</span></label>
+  {% endif %}
+  <div class="as-actions">
+    <a href="{{ url_for('assets.import_start') }}" class="btn">Скасувати</a>
+    <button type="submit" class="btn btn-primary" data-loading="Переношу {{ info.total }} од.…">Перенести {{ info.total }} од.</button>
+  </div>
+  </form>
+  {% endif %}
+
+  {% if batches %}
+  <h2>Проведені перенесення</h2>
+  <div class="table-wrap">
+  <table class="stack as-import-batches">
+    <thead><tr><th>Коли</th><th>Хто</th><th class="num">Од.</th><th></th></tr></thead>
+    <tbody>
+      {% for b in batches %}
+      <tr><td data-label="Коли">{{ b.at | dt }}</td><td data-label="Хто">{{ b.by }}</td><td data-label="Од." class="num">{{ b.count }}</td>
+        <td><form method="post" action="{{ url_for('assets.import_rollback', batch=b.batch) }}" class="as-import-rollback"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label class="as-inline"><input type="checkbox" name="confirm" value="1"> так</label>
+          <button type="submit" class="btn btn-sm btn-danger">Відкотити</button>
+          <span class="muted as-sub">прибере одиниці, з якими після перенесення нічого не робили</span></form></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

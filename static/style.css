@@ -1960,3 +1960,38 @@ html[data-theme="dark"][data-nav="side"] header nav { --nav-line: var(--line); }
 .emp-suggest .emp-all { color: var(--primary); font-weight: 600; border-top: 1px solid var(--line); }
 .emp-suggest .emp-empty { cursor: default; }
 @media (max-width: 720px) { .rc-part { grid-template-columns: 1fr; } }
+/* Активи: властивості й довідники (asset_dicts.py) */
+.as-props-title { margin-top: 6px; }
+.as-props-edit { margin: 0 0 16px; }
+.as-props-edit summary { display: inline-block; cursor: pointer; color: var(--primary); font-size: 13px; list-style: none; }
+.as-props-edit summary::-webkit-details-marker { display: none; }
+.as-props-edit form { margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.as-attr[hidden] { display: none; }
+.rc-props { margin-top: 6px; }
+.rc-props select { max-width: 220px; }
+.rc-room { width: 90px; }
+.as-inline { display: inline-flex; align-items: center; gap: 6px; }
+.as-dicts h2 { margin-top: 22px; }
+.as-dict-table input[type=text] { width: 100%; box-sizing: border-box; }
+.as-dict-table .as-dict-code { width: 70px; }
+.as-dict-table tr.as-archived td { color: var(--muted); }
+.as-dict-simple { margin-bottom: 8px; }
+.as-dict-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 16px; margin: 6px 0 10px; }
+.as-dict-field { display: flex; align-items: baseline; gap: 6px; }
+.as-dict-h { margin: 16px 0 4px; font-size: 16px; }
+.as-dict-edit textarea { width: 100%; box-sizing: border-box; }
+.as-filters select { max-width: 240px; }
+/* Перенесення активів з Excel (asset_import.py) */
+.as-import h2 { margin-top: 20px; }
+.as-import-upload { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+.as-import-rules { margin: 8px 0 0; padding-left: 18px; }
+.as-import-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 10px 0 4px; }
+.as-import-stats > div { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 2px; }
+.as-import-stats strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.as-import-stats span { color: var(--muted); font-size: 12px; }
+.as-import-stats .is-warn { border-color: var(--warn-line); background: var(--warn-faint); }
+.as-import-types input[type=text] { width: 100%; box-sizing: border-box; min-width: 160px; }
+.as-import-types select, .as-import-deps select { max-width: 320px; }
+.as-import-dicts { padding-left: 18px; }
+.as-import-again { display: flex; gap: 8px; align-items: baseline; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--warn-line); background: var(--warn-faint); border-radius: 8px; }
+.as-import-rollback { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

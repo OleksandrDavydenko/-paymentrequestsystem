@@ -2,6 +2,7 @@
 
 {% block title %}Додати активи{% endblock %}
 
+{% import "_asset_props.html" as ap with context %}
 {% block content %}
 <form method="post" class="card assets-page as-new" novalidate><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="toolbar"><h1 style="margin:0">Додати активи вручну</h1></div>
@@ -43,6 +44,9 @@
     <div class="field"><label for="as-date" class="req">Дата надходження</label>
       <input type="date" id="as-date" name="received_on" value="{{ f.received_on or today.isoformat() }}" max="{{ today.isoformat() }}" class="{{ 'invalid' if errors.received_on }}">
       {% if errors.received_on %}<span class="err">{{ errors.received_on }}</span>{% endif %}</div>
+    <div class="field full as-props-title"><strong>Властивості</strong> <span class="muted">— тип (його поля з'являться
+      нижче), стан, де стоїть. Можна заповнити й пізніше в картці активу.</span></div>
+    {{ ap.fields(pv) }}
     <div class="field full"><label for="as-note">Примітка</label>
       <input type="text" id="as-note" name="note" maxlength="500" value="{{ f.note or '' }}" placeholder="Звідки актив, серійні номери…"></div>
   </div>

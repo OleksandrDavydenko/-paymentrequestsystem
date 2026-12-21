@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{# Тип активу (asset_dicts.save_type): назва, стаття за замовчуванням, поля із загального списку — галочками. #}
+
+{% block title %}{{ rec.name if rec else 'Новий тип' }} · типи активів{% endblock %}
+
+{% block content %}
+{% set v_name = f.name if f else (rec.name if rec else '') %}
+{% set v_code = f.expense_code if f else (rec.expense_code if rec else '') %}
+{% set v_fields = f.getlist('fields') if f else (rec.fields if rec else []) %}
+{% set v_arch = (f.archived if f else (rec.archived if rec else False)) %}
+<form method="post" class="card assets-page as-dict-edit" novalidate><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="toolbar"><h1 style="margin:0">{{ 'Тип активу: ' ~ rec.name if rec else 'Новий тип активу' }}</h1></div>
+  <div class="form-grid">
+    <div class="field full"><label for="dt-name" class="req">Назва</label>
+      <input type="text" id="dt-name" name="name" maxlength="100" value="{{ v_name or '' }}" placeholder="Ноутбук, телефон, стіл…" autocomplete="off"></div>
+    <div class="field full"><label for="dt-code">Стаття за замовчуванням</label>
+      <div><select id="dt-code" name="expense_code"><option value="">—</option>
+        {% for c in codes %}<option value="{{ c }}" {{ 'selected' if v_code == c }}>{{ c }} — {{ item_name(c) }}</option>{% endfor %}</select>
+      <span class="field-hint">Підставляється, коли актив цього типу додають вручну чи переносять з іншої програми.</span></div></div>
+  </div>
+  <h2 class="as-dict-h">Поля цього типу</h2>
+  {% if d.fields %}
+  <div class="as-dict-fields">
+    {% for fl in d.fields | sort(attribute='name') if not fl.archived or fl.id in v_fields %}
+    <label class="as-dict-field"><input type="checkbox" name="fields" value="{{ fl.id }}" {{ 'checked' if fl.id in v_fields }}>
+      <span>{{ fl.name }}</span> <span class="muted">{{ KINDS[fl.kind] }}{{ ' · архів' if fl.archived }}</span></label>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="muted">Полів ще немає — спершу додайте їх у «Довідники → Поля».</p>
+  {% endif %}
+  <p class="muted as-sub">Тип, стан, локація, кабінет, серійний і старий інвентарний номер є в кожного активу.</p>
+  {% if rec %}<label class="as-inline"><input type="checkbox" name="archived" value="1" {{ 'checked' if v_arch }}> В архіві — не пропонувати для нових активів</label>{% endif %}
+  <div class="as-actions">
+    <a href="{{ url_for('assets.index', tab='dicts') }}#dict-types" class="btn">Скасувати</a>
+    <button type="submit" class="btn btn-primary">Зберегти</button>
+  </div>
+</form>
+{% endblock %}

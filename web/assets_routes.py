@@ -4,18 +4,24 @@
 Хто бачить розділ — sections.py («assets»: адміністратор і фіндиректор) і відповідальні за статтями з активами
 (web/auth.py). Відповідальний бачить і веде лише свої статті; підтверджувати, додавати, переміщати, переоцінювати,
 списувати й проводити інвентаризацію — відповідальний або адміністратор (assets.can_manage); видаляти — лише
-адміністратор. Кожна дія — подія в історії активу.
+адміністратор. Кожна дія — подія в історії активу. Довідники (типи з полями, локації, стани — asset_dicts.py)
+змінюють адміністратор і відповідальні, бачать усі з доступом до розділу.
 """
+import io
 import re
+import uuid
 from datetime import date
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
+import asset_dicts
+import asset_import
 import assets
 import clock
 import departments
 import employees
 import expense_items
+import filestore
 import notifications
 import request_numbers
 import storage as db
@@ -24,7 +30,8 @@ from web.auth import login_required, requires, requires_section
 
 bp = Blueprint("assets", __name__)
 
-TABS = {"expected": "Чекають надходження", "register": "Реєстр", "inventories": "Інвентаризації"}
+TABS = {"expected": "Чекають надходження", "register": "Реєстр", "inventories": "Інвентаризації",
+        "dicts": "Довідники"}
 # Фільтр стану в реєстрі: діючі (в експлуатації й не знайдені) — типово; видалені бачить лише адміністратор
 STATES = {"active": "Діючі", "reserve": "У резерві", "missing": "Не знайдено", "written_off": "Списані",
           "deleted": "Видалені"}
@@ -84,8 +91,10 @@ def _visible(a):
 
 
 def _filters(rows, args):
-    """Фільтри реєстру: стан, стаття, відділ, категорія, пошук за назвою, працівником чи номером."""
+    """Фільтри реєстру: стан, стаття, відділ, категорія, тип, локація, стан майна, пошук за назвою, працівником,
+    номерами (МА-, серійний, старий) чи значеннями полів."""
     code, dept, cat, q = args.get("code") or "", args.get("dep") or "", args.get("cat") or "", (args.get("q") or "").strip()
+    typ, loc, cond = args.get("type") or "", args.get("loc") or "", args.get("cond") or ""
     st = args.get("st") if args.get("st") in STATES and (args.get("st") != "deleted" or "admin" in g.roles) else "active"
     out = []
     for a in rows:
@@ -98,16 +107,81 @@ def _filters(rows, args):
             continue
         if cat in assets.CATEGORIES and a["category_now"] != cat:
             continue
-        if q and q.lower() not in " ".join([a["name"], a.get("employee_name") or "", assets.inv_label(a["id"]),
-                                           a.get("note") or ""]).lower():
+        if (typ and (a.get("asset_type") or "") != typ) or (loc and (a.get("location") or "") != loc) \
+                or (cond and (a.get("condition") or "") != cond):
+            continue
+        if q and q.lower() not in assets.search_text(a).lower():
             continue
         out.append(a)
-    return out, {"code": code, "dep": dept, "cat": cat, "q": q, "st": st}
+    return out, {"code": code, "dep": dept, "cat": cat, "q": q, "st": st, "type": typ, "loc": loc, "cond": cond}
+
+
+def _dicts():
+    """Довідники для шаблонів: усі записи (архівні — щоб показати вже вибране) і словники за id."""
+    types, fields = asset_dicts.types(), asset_dicts.fields()
+    locations, conditions = asset_dicts.locations(), asset_dicts.conditions()
+    return {"types": types, "fields": fields, "locations": locations, "conditions": conditions,
+            "type_map": asset_dicts.by_id(types), "field_map": asset_dicts.by_id(fields),
+            "location_map": asset_dicts.by_id(locations), "condition_map": asset_dicts.by_id(conditions),
+            "type_fields": {t["id"]: {"fields": t["fields"], "code": t.get("expense_code") or ""} for t in types}}
+
+
+def _rooms(rows=None):
+    """Кабінети, що вже трапляються в реєстрі, — підказки у формах (datalist)."""
+    found = {a["room"] for a in (rows if rows is not None else assets.list_assets()) if a.get("room")}
+    return sorted(found, key=lambda r: (len(r), r))
+
+
+def _choice(raw, items, current=None):
+    """id запису довідника з форми: діючий або той, що вже вибрано (навіть архівний); порожньо — None.
+    Повертає (id, помилка)."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None, False
+    rec = asset_dicts.by_id(items).get(raw)
+    if rec and (not rec.get("archived") or raw == current):
+        return raw, False
+    return None, True
+
+
+def _props_form(f, current=None):
+    """Властивості з форми (p-type, p-loc, p-room, p-cond, p-serial, p-old, attr-<id поля>) -> (values, errors).
+    current — актив, що змінюється: його архівні записи довідників лишаються допустимими, а значення полів, яких
+    у вибраному типі немає, — не губляться."""
+    cur = current or {}
+    values, errors = {}, {}
+    values["asset_type"], bad = _choice(f.get("p-type"), asset_dicts.types(), cur.get("asset_type"))
+    if bad:
+        errors["p-type"] = "Виберіть тип зі списку"
+    values["location"], bad = _choice(f.get("p-loc"), asset_dicts.locations(), cur.get("location"))
+    if bad:
+        errors["p-loc"] = "Виберіть локацію зі списку"
+    values["condition"], bad = _choice(f.get("p-cond"), asset_dicts.conditions(), cur.get("condition"))
+    if bad:
+        errors["p-cond"] = "Виберіть стан зі списку"
+    values["room"] = " ".join((f.get("p-room") or "").split())[:assets.ROOM_MAX] or None
+    values["serial_number"] = " ".join((f.get("p-serial") or "").split())[:assets.SERIAL_MAX] or None
+    values["old_number"] = " ".join((f.get("p-old") or "").split())[:assets.OLD_NUMBER_MAX] or None
+    attrs = {k: v for k, v in assets.attrs_of(cur).items()}
+    for field in asset_dicts.type_fields(values["asset_type"]):
+        value, error = asset_dicts.clean_value(field, f.get(f"attr-{field['id']}"))
+        if error:
+            errors[f"attr-{field['id']}"] = error
+        else:
+            attrs[field["id"]] = value
+    values["attrs"] = {k: v for k, v in attrs.items() if v}
+    return values, errors
+
+
+def _prop_helpers():
+    """Показ властивостей у шаблонах (_asset_props.html)."""
+    return dict(prop_text=assets.prop_text, show_value=asset_dicts.show_value, cond_label=asset_dicts.condition_label)
 
 
 def _common():
     """Спільне для шаблонів розділу."""
     return dict(user_name=g.user["name"], item_name=_item_name, dept_name=departments.get_name, amoney=assets.money,
+                **_prop_helpers(),
                 inv=assets.inv_label, CATEGORIES=assets.CATEGORIES, CATEGORY_HINTS=assets.CATEGORY_HINTS,
                 STATUSES=assets.STATUSES, STATUS_COLORS=assets.STATUS_COLORS, EVENTS=assets.EVENTS, cur=assets.currency(),
                 reqno=request_numbers.label)
@@ -144,7 +218,24 @@ def index(*, context):
         can_view_request=lambda r: wf.can_view(r, g.roles, g.user["email"]), totals=totals,
         threshold_text=assets.threshold_text(), own_only=codes is not None, lines_total=assets.lines_total,
         REQ_STATUSES=wf.STATUSES, remaining=assets.remaining, inventories=assets.inventories(codes) if tab == "inventories" else [],
-        **_common())
+        d=_dicts(), can_dicts=assets.can_edit_dicts(g.user["email"], g.roles), KINDS=asset_dicts.KINDS,
+        no_cost=sum(1 for a in rows if a["category_now"] is None),
+        dict_usage=_dict_usage(everything) if tab == "dicts" else {}, **_common())
+
+
+def _dict_usage(rows):
+    """Скільки активів (не видалених) посилається на кожен запис довідника: {("type"|"location"|"condition"|"field",
+    id): кількість}."""
+    out = {}
+    for a in rows:
+        if a["status"] == "deleted":
+            continue
+        for kind, key in (("type", "asset_type"), ("location", "location"), ("condition", "condition")):
+            if a.get(key):
+                out[(kind, a[key])] = out.get((kind, a[key]), 0) + 1
+        for fid in assets.attrs_of(a):
+            out[("field", fid)] = out.get(("field", fid), 0) + 1
+    return out
 
 
 def _receive_lines(form, req):
@@ -188,8 +279,13 @@ def _receive_lines(form, req):
                 error = error or f"«{name}»: розподілено {sum(p['qty'] for p in parts)} шт., а надійшло {qty}"
             elif any(p["place_error"] for p in parts):
                 error = error or f"«{name}»: {next(p['place_error'] for p in parts if p['place_error'])}"
-        lines.append({"id": src["id"], "name": name, "qty": qty, "price": price, "parts": parts})
-        shown.append({**src, "qty_raw": qty_raw, "price_raw": price_raw, "parts": raw_parts})
+        props = {"asset_type": _choice(form.get(f"r-{i}-type"), asset_dicts.types())[0],
+                 "location": _choice(form.get(f"r-{i}-loc"), asset_dicts.locations())[0],
+                 "room": " ".join((form.get(f"r-{i}-room") or "").split())[:assets.ROOM_MAX] or None}
+        lines.append({"id": src["id"], "name": name, "qty": qty, "price": price, "parts": parts, "props": props})
+        shown.append({**src, "qty_raw": qty_raw, "price_raw": price_raw, "parts": raw_parts,
+                      "type_raw": props["asset_type"] or "", "loc_raw": props["location"] or "",
+                      "room_raw": props["room"] or ""})
     if not error and not any(ln["qty"] for ln in lines) and not form.get("close"):
         error = "Нічого не надійшло? Вкажіть кількість хоча б в одному рядку або позначте, що решта не надійде"
     return lines, shown, error
@@ -239,7 +335,9 @@ def receive(request_id, *, context):
             flash(text, "success")
             return redirect(url_for("assets.index", tab="register" if created else "expected"))
     if shown is None:
-        shown = [{**src, "qty_raw": src["left"], "price_raw": src["price"],
+        guess = _type_for_code(req.get("expense_code"))
+        shown = [{**src, "qty_raw": src["left"], "price_raw": src["price"], "type_raw": guess, "loc_raw": "",
+                  "room_raw": "",
                   "parts": [{"qty_raw": src["left"], "dep_raw": req.get("department") or "", "emp_raw": "",
                              "emp_name": ""}]}
                  for src in assets.remaining(req)]
@@ -250,7 +348,13 @@ def receive(request_id, *, context):
         receipts=assets.receipts(req), departments=departments.get_departments(), emp_data=_employee_data(),
         dept_name=departments.get_name, item_name=_item_name, CATEGORIES=assets.CATEGORIES, amoney=assets.money,
         threshold_text=assets.threshold_text(), can_view_request=wf.can_view(req, g.roles, g.user["email"]),
-        reqno=request_numbers.label)
+        reqno=request_numbers.label, d=_dicts(), rooms=_rooms())
+
+
+def _type_for_code(code):
+    """Тип за замовчуванням для статті: єдиний діючий тип, у якого ця стаття типова; інакше порожньо."""
+    found = [t for t in asset_dicts.active(asset_dicts.types()) if t.get("expense_code") == code]
+    return found[0]["id"] if len(found) == 1 else ""
 
 
 @bp.route("/assets/receive/<int:request_id>/cancel/<key>", methods=["GET", "POST"])
@@ -330,13 +434,15 @@ def new(*, context):
             errors["department"] = "Виберіть відділ або «У резерв»"
         if received_on is None:
             errors["received_on"] = "Вкажіть дату надходження (не пізніше сьогодні)"
+        props, prop_errors = _props_form(f)
+        errors.update(prop_errors)
         if not errors and assets.unit_category(price, cur) == "below":
             errors["price"] = (f"Дешевше нижнього порогу ({assets.money(assets.min_amount())} {assets.currency()}) — "
                                "такі активи лише у витрати, у реєстр не вносяться")
         if not errors:
             ids = assets.add_manual(name, code, qty, price, cur, dept, None if reserve else _employee(f.get("employee")),
                                     g.user, received_on,
-                                    (f.get("note") or "").strip()[:500])
+                                    (f.get("note") or "").strip()[:500], props=props)
             flash(f"Додано в реєстр: {name} — {qty} од. ({assets.inv_label(ids[0])}"
                   + (f" … {assets.inv_label(ids[-1])}" if len(ids) > 1 else "") + ")", "success")
             return redirect(url_for("assets.index", tab="register"))
@@ -346,7 +452,11 @@ def new(*, context):
         departments=departments.get_departments(), emp_data=_employee_data(), RESERVE=RESERVE,
         emp_name=(_employee(f.get("employee")) or {}).get("name") or "", CURRENCIES=assets.CURRENCIES,
         default_currency=assets.currency(), today=clock.today(), threshold_text=assets.threshold_text(),
-        asset_rates=assets.rates_for_js())
+        asset_rates=assets.rates_for_js(), d=_dicts(), rooms=_rooms(), KINDS=asset_dicts.KINDS, **_prop_helpers(),
+        pv={"asset_type": f.get("p-type") or "", "location": f.get("p-loc") or "", "room": f.get("p-room") or "",
+            "condition": f.get("p-cond") or "", "serial_number": f.get("p-serial") or "",
+            "old_number": f.get("p-old") or "",
+            "attrs": {k[5:]: v for k, v in f.items() if k.startswith("attr-")}})
 
 
 @bp.route("/assets/<int:asset_id>")
@@ -363,7 +473,26 @@ def card(asset_id, *, context):
         ops=[op for op in assets.OPS if assets.can_operate(a, op, g.user["email"], g.roles)],
         can_view_request=bool(req) and wf.can_view(req, g.roles, g.user["email"]),
         can_note=assets.can_edit_note(a, g.user["email"], g.roles), NOTE_MAX=assets.NOTE_MAX, NAME_MAX=assets.NAME_MAX,
-        same_batch=assets.same_batch(a), **_common())
+        same_batch=assets.same_batch(a), d=_dicts(), rooms=_rooms(), attrs=assets.attrs_of(a), KINDS=asset_dicts.KINDS,
+        pv={**{k: a.get(k) or "" for k in assets.PROPS}, "attrs": assets.attrs_of(a)}, **_common())
+
+
+@bp.route("/assets/<int:asset_id>/props", methods=["POST"])
+@login_required
+@requires_section("assets")
+def props(asset_id, *, context):
+    """Змінити властивості активу: тип, локація, кабінет, стан, номери, поля типу (запис в історії)."""
+    a = assets.get(asset_id)
+    if not _visible(a):
+        abort(404)
+    if not assets.can_edit_note(a, g.user["email"], g.roles):
+        abort(403)
+    values, errors = _props_form(request.form, a)
+    if errors:
+        flash("Властивості не збережено: " + "; ".join(errors.values()), "error")
+    elif assets.set_props([a], values, g.user):
+        flash("Властивості збережено", "success")
+    return redirect(url_for("assets.card", asset_id=asset_id) + "#as-props")
 
 
 @bp.route("/assets/<int:asset_id>/name", methods=["POST"])
@@ -404,7 +533,9 @@ def note(asset_id, *, context):
 
 # ---------------------------------------------------------------- дії з активами (одна одиниця або вибрані)
 
-OP_DONE = {"move": "Переміщено", "revalue": "Переоцінено", "writeoff": "Списано", "delete": "Видалено"}
+OP_DONE = {"move": "Переміщено", "place": "Змінено", "revalue": "Переоцінено", "writeoff": "Списано",
+           "delete": "Видалено"}
+KEEP = "__keep__"  # «не змінювати» у дії «Змінити місце чи стан»
 
 
 def _selected():
@@ -447,6 +578,21 @@ def operation(op, *, context):
                 errors["department"] = "Виберіть відділ або «У резерв»"
             if not errors:
                 assets.move(rows, dept, emp, g.user, on, comment)
+        elif op == "place":
+            values = {}
+            for key, field, items in (("location", "p-loc", asset_dicts.locations()),
+                                      ("condition", "p-cond", asset_dicts.conditions())):
+                raw = f.get(field, KEEP)
+                if raw != KEEP:
+                    values[key], bad = _choice(raw, items)
+                    if bad:
+                        errors[field] = "Виберіть зі списку"
+            if f.get("room-set"):
+                values["room"] = " ".join((f.get("p-room") or "").split())[:assets.ROOM_MAX] or None
+            if not values and not errors:
+                errors["p-loc"] = "Виберіть, що змінити: локацію, кабінет чи стан"
+            if not errors:
+                assets.set_props(rows, values, g.user, on, comment)
         elif op == "revalue":
             value = assets.parse_money(f.get("value"))
             cur = f.get("currency") if f.get("currency") in assets.CURRENCIES else None
@@ -477,7 +623,172 @@ def operation(op, *, context):
         "asset_op.html", op=op, OPS=assets.OPS, rows=rows, f=f, errors=errors, back=back, today=clock.today(),
         departments=departments.get_departments(), emp_data=_employee_data(), RESERVE=RESERVE,
         emp_name=(_employee(f.get("employee")) or {}).get("name") or "", CURRENCIES=assets.CURRENCIES,
-        asset_rates=assets.rates_for_js(), **_common())
+        asset_rates=assets.rates_for_js(), d=_dicts(), rooms=_rooms(), KEEP=KEEP, **_common())
+
+
+# ---------------------------------------------------------------- перенесення з попередньої програми обліку
+
+IMPORT_EXT = "xlsx"
+_TOKEN = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _import_admin():
+    if "admin" not in g.roles or not assets.enabled():
+        abort(403)
+
+
+def _import_file(token):
+    return f"assetimport-{token}"
+
+
+@bp.route("/assets/import", methods=["GET", "POST"])
+@login_required
+@requires_section("assets")
+def import_start(*, context):
+    """Перенести реєстр з попередньої програми: завантажити .xlsx (далі — зіставлення й перевірка)."""
+    _import_admin()
+    if request.method == "POST":
+        up = request.files.get("file")
+        data = up.read() if up else b""
+        if not up or not (up.filename or "").lower().endswith(".xlsx") or not data:
+            flash("Виберіть файл Excel (.xlsx) з вивантаженням реєстру", "error")
+        else:
+            try:
+                asset_import.parse(data)
+            except asset_import.ImportError_ as e:
+                flash(str(e), "error")
+            else:
+                token = uuid.uuid4().hex
+                filestore.save(_import_file(token), IMPORT_EXT, io.BytesIO(data))
+                return redirect(url_for("assets.import_check", token=token))
+    return render_template("asset_import.html", info=None, batches=asset_import.batches(), **_common())
+
+
+@bp.route("/assets/import/<token>", methods=["GET", "POST"])
+@login_required
+@requires_section("assets")
+def import_check(token, *, context):
+    """Що буде перенесено: типи (назва в PayDesk і стаття), відділи для тих, кого немає в 1С, звіт; «Перенести»."""
+    _import_admin()
+    data = filestore.read(_import_file(token), IMPORT_EXT) if _TOKEN.match(token) else None
+    if not data:
+        flash("Файл уже перенесено або він застарів — завантажте його ще раз", "error")
+        return redirect(url_for("assets.import_start"))
+    parsed = asset_import.parse(data)
+    info = asset_import.analyze(parsed)
+    f, error = request.form, None
+    if request.method == "POST":
+        choices = {t["file"]: {"name": " ".join((f.get(f"type-name-{i}") or "").split())[:asset_dicts.NAME_MAX],
+                               "code": f.get(f"type-code-{i}") or ""}
+                   for i, t in enumerate(info["types"])}
+        dept_map = {name: _department(f.get(f"dep-{i}")) or "" for i, (name, _) in enumerate(info["departments"])}
+        if info["previous"] and not f.get("again"):
+            error = (f"У реєстрі вже є перенесені активи ({info['previous']} од.). Щоб перенести ще раз, позначте "
+                     "«Так, перенести ще раз» — інакше одиниці задвояться")
+        error = error or asset_import.check_choices(parsed, choices, dept_map)
+        if not error:
+            res = asset_import.run(parsed, choices, dept_map, g.user)
+            filestore.delete(_import_file(token), IMPORT_EXT)
+            flash(f"Перенесено {res['created']} од.: у резерві — {res['reserve']}, відповідальних немає в 1С — "
+                  f"{res['no_employee']}. Відкотити можна на сторінці перенесення, доки з одиницями нічого не робили",
+                  "success")
+            return redirect(url_for("assets.index", tab="register"))
+        flash(error, "error")
+    return render_template("asset_import.html", info=info, token=token, f=f if request.method == "POST" else None,
+                           codes=sorted(assets.items()), departments=departments.get_departments(),
+                           batches=asset_import.batches(), **_common())
+
+
+@bp.route("/assets/import/rollback/<int:batch>", methods=["POST"])
+@login_required
+@requires_section("assets")
+def import_rollback(batch, *, context):
+    """Відкотити перенесення: прибрати одиниці партії, з якими після перенесення нічого не робили."""
+    _import_admin()
+    if not request.form.get("confirm"):
+        flash("Підтвердьте відкат галочкою", "error")
+        return redirect(url_for("assets.import_start"))
+    removed, kept = asset_import.rollback(batch)
+    flash(f"Відкат: прибрано {removed} од." + (f"; лишилось {kept} од., з якими вже щось робили (рухи, зміни) — "
+                                              "їх видаляйте чи списуйте вручну" if kept else ""), "success")
+    return redirect(url_for("assets.import_start"))
+
+
+# ---------------------------------------------------------------- довідники
+
+def _dicts_editor():
+    if not assets.can_edit_dicts(g.user["email"], g.roles):
+        abort(403)
+
+
+def _back_dicts(anchor):
+    return redirect(url_for("assets.index", tab="dicts") + anchor)
+
+
+@bp.route("/assets/dicts/type/<type_id>", methods=["GET", "POST"])
+@login_required
+@requires_section("assets")
+def dict_type(type_id, *, context):
+    """Тип активу: назва, стаття за замовчуванням, поля (галочками із загального списку)."""
+    _dicts_editor()
+    d = _dicts()
+    rec = None if type_id == "new" else d["type_map"].get(type_id)
+    if type_id != "new" and not rec:
+        abort(404)
+    f, error = request.form, None
+    if request.method == "POST":
+        code = f.get("expense_code") or ""
+        if code and code not in assets.items():
+            error = "Стаття — лише зі статей з активами («Налаштування → Активи»)"
+        else:
+            _, error = asset_dicts.save_type(None if rec is None else type_id, f.get("name"), code,
+                                             f.getlist("fields"), f.get("archived"), g.user["email"])
+        if not error:
+            flash("Тип збережено", "success")
+            return _back_dicts("#dict-types")
+        flash(error, "error")
+    return render_template("asset_dict_type.html", rec=rec, f=f if request.method == "POST" else None, d=d,
+                           codes=sorted(assets.items()), KINDS=asset_dicts.KINDS, **_common())
+
+
+@bp.route("/assets/dicts/field/<field_id>", methods=["GET", "POST"])
+@login_required
+@requires_section("assets")
+def dict_field(field_id, *, context):
+    """Поле активу: назва, вид (текст, число, дата, список) і варіанти списку."""
+    _dicts_editor()
+    d = _dicts()
+    rec = None if field_id == "new" else d["field_map"].get(field_id)
+    if field_id != "new" and not rec:
+        abort(404)
+    f, error = request.form, None
+    if request.method == "POST":
+        options = [o for o in (f.get("options") or "").splitlines()]
+        _, error = asset_dicts.save_field(None if rec is None else field_id, f.get("name"), f.get("kind"), options,
+                                          f.get("archived"), g.user["email"])
+        if not error:
+            flash("Поле збережено", "success")
+            return _back_dicts("#dict-fields")
+        flash(error, "error")
+    return render_template("asset_dict_field.html", rec=rec, f=f if request.method == "POST" else None, d=d,
+                           KINDS=asset_dicts.KINDS, **_common())
+
+
+@bp.route("/assets/dicts/<key>", methods=["POST"])
+@login_required
+@requires_section("assets")
+def dict_simple(key, *, context):
+    """Локації чи стани — таблицею: змінити назви, додати нові, перенести в архів."""
+    if key not in ("locations", "conditions"):
+        abort(404)
+    _dicts_editor()
+    f = request.form
+    rows = [{"id": rid, "name": name, "code": code, "archived": f.get(f"archived-{rid}") if rid else None}
+            for rid, name, code in zip(f.getlist("id"), f.getlist("name"),
+                                       f.getlist("code") if key == "conditions" else [""] * len(f.getlist("id")))]
+    error = asset_dicts.save_simple(key, rows, g.user["email"])
+    flash(error or ("Локації збережено" if key == "locations" else "Стани збережено"), "error" if error else "success")
+    return _back_dicts(f"#dict-{key}")
 
 
 # ---------------------------------------------------------------- інвентаризація

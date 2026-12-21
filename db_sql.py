@@ -321,6 +321,14 @@ assets_t = sa.Table(
     sa.Column("disposed_on", sa.Date),                 # списано
     sa.Column("disposed_reason", sa.UnicodeText),
     sa.Column("inventory_on", sa.Date),                # остання інвентаризація
+    # Властивості (довідники asset_dicts.py): тип, локація, кабінет, стан, номери й поля типу
+    sa.Column("asset_type", sa.Unicode(16)),           # id типу
+    sa.Column("location", sa.Unicode(16)),             # id локації
+    sa.Column("room", sa.Unicode(64)),                 # кабінет — вільний текст
+    sa.Column("condition", sa.Unicode(16)),            # id стану
+    sa.Column("serial_number", sa.Unicode(200)),       # заводський серійний номер
+    sa.Column("old_number", sa.Unicode(100)),          # інвентарний номер у попередній програмі обліку
+    sa.Column("attrs", sa.UnicodeText),                # JSON {id поля: значення} — поля типу
 )
 sa.Index("ix_assets_request", assets_t.c.request_id)
 sa.Index("ix_assets_code", assets_t.c.expense_code)

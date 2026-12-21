@@ -22,7 +22,8 @@
   </div>
   <p class="muted as-hint">Що фактично надійшло зараз: можна прийняти частину (решта лишиться в «Чекають надходження»).
     Кожна одиниця стане окремим рядком реєстру. Щоб видати частину одному працівнику, а частину — іншому відділу чи в
-    резерв, натисніть «Розділити». {{ threshold_text }}.</p>
+    резерв, натисніть «Розділити». Тип і місце — для всіх одиниць рядка; серійні номери й поля типу дописують у картці
+    активу. {{ threshold_text }}.</p>
   {% if receipts %}
   <div class="as-prev">{% for rc in receipts %}<p class="as-receipt muted">Раніше: {{ rc.at | d }} · {{ rc.by_name }} — у реєстр {{ rc.units }} од.{% if rc.skipped %}, дешевші за поріг {{ rc.skipped }} од.{% endif %}</p>{% endfor %}</div>
   {% endif %}
@@ -40,6 +41,13 @@
       <label>Ціна за од., {{ cur }} <input type="text" inputmode="decimal" name="r-{{ i }}-price" value="{{ ln.price_raw }}" class="as-price" autocomplete="off"></label>
       <span class="rc-sum muted"></span>
     </div>
+    {% if ln.category != 'below' and (d.types or d.locations) %}
+    <div class="rc-fields rc-props">
+      {% if d.types %}<label>Тип <select name="r-{{ i }}-type"><option value="">—</option>{% for t in d.types if not t.archived %}<option value="{{ t.id }}" {{ 'selected' if ln.type_raw == t.id }}>{{ t.name }}</option>{% endfor %}</select></label>{% endif %}
+      {% if d.locations %}<label>Локація <select name="r-{{ i }}-loc"><option value="">—</option>{% for l in d.locations if not l.archived %}<option value="{{ l.id }}" {{ 'selected' if ln.loc_raw == l.id }}>{{ l.name }}</option>{% endfor %}</select></label>{% endif %}
+      <label>Кабінет <input type="text" name="r-{{ i }}-room" value="{{ ln.room_raw }}" maxlength="64" list="as-rooms" autocomplete="off" class="rc-room"></label>
+    </div>
+    {% endif %}
     {% if ln.category == 'below' %}
     <p class="muted rc-below">Дешевше нижнього порогу — лише витрати: у реєстр не потрапить, закріплювати не треба.</p>
     {% else %}
@@ -68,6 +76,7 @@
     <button type="submit" class="btn btn-primary">Підтвердити надходження</button>
   </div>
 </form>
+<datalist id="as-rooms">{% for r in rooms %}<option value="{{ r }}">{% endfor %}</datalist>
 <script type="application/json" id="emp-data">{{ emp_data | tojson }}</script>
 <script src="{{ url_for('static', filename='employee-picker.js') }}"></script>
 <script src="{{ url_for('static', filename='asset-receive.js') }}"></script>

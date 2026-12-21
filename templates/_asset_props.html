@@ -1,0 +1,64 @@
+{# Властивості активу (asset_dicts.py): тип, стан, локація, кабінет, номери й поля вибраного типу.
+   Імпорт: {% import "_asset_props.html" as ap with context %}; потрібні d (довідники, assets_routes._dicts),
+   rooms (підказки кабінетів), pv — значення {asset_type, location, room, condition, serial_number, old_number, attrs},
+   errors. Поля типу показує static/asset-props.js (дані — #as-type-fields). #}
+{% macro opts(items, current, cond=False) -%}
+  {% for x in items if not x.archived or x.id == current %}<option value="{{ x.id }}" {{ 'selected' if x.id == current }}>{{ cond_label(x) if cond else x.name }}{{ ' (архів)' if x.archived }}</option>{% endfor %}
+{%- endmacro %}
+
+{% macro err(key) -%}{% if errors and errors[key] %}<span class="err">{{ errors[key] }}</span>{% endif %}{%- endmacro %}
+
+{% macro fields(pv, numbers=True) -%}
+{% set attrs = pv.attrs or {} %}
+<div class="field"><label for="p-type">Тип</label>
+  <select id="p-type" name="p-type" class="as-type-select {{ 'invalid' if errors and errors['p-type'] }}">
+    <option value="">—</option>{{ opts(d.types, pv.asset_type) }}</select>{{ err('p-type') }}</div>
+<div class="field"><label for="p-cond">Стан</label>
+  <select id="p-cond" name="p-cond" class="{{ 'invalid' if errors and errors['p-cond'] }}">
+    <option value="">—</option>{{ opts(d.conditions, pv.condition, True) }}</select>{{ err('p-cond') }}</div>
+<div class="field"><label for="p-loc">Локація</label>
+  <select id="p-loc" name="p-loc" class="{{ 'invalid' if errors and errors['p-loc'] }}">
+    <option value="">—</option>{{ opts(d.locations, pv.location) }}</select>{{ err('p-loc') }}</div>
+<div class="field"><label for="p-room">Кабінет</label>
+  <input type="text" id="p-room" name="p-room" value="{{ pv.room or '' }}" maxlength="64" list="as-rooms" autocomplete="off" placeholder="108"></div>
+{% if numbers %}
+<div class="field"><label for="p-serial">Серійний номер</label>
+  <input type="text" id="p-serial" name="p-serial" value="{{ pv.serial_number or '' }}" maxlength="200" autocomplete="off"
+         placeholder="заводський, з наклейки виробника"></div>
+<div class="field"><label for="p-old">Старий інв. номер</label>
+  <input type="text" id="p-old" name="p-old" value="{{ pv.old_number or '' }}" maxlength="100" autocomplete="off"
+         placeholder="номер у попередній програмі обліку"></div>
+{% endif %}
+{% for fl in d.fields if not fl.archived or attrs.get(fl.id) %}{% set val = attrs.get(fl.id) or '' %}{% set key = 'attr-' ~ fl.id %}
+<div class="field as-attr" data-field="{{ fl.id }}"><label for="{{ key }}">{{ fl.name }}</label>
+  {% if fl.kind == 'list' %}
+  <select id="{{ key }}" name="{{ key }}" class="{{ 'invalid' if errors and errors[key] }}"><option value="">—</option>
+    {% for o in fl.options %}<option value="{{ o }}" {{ 'selected' if o == val }}>{{ o }}</option>{% endfor %}
+    {% if val and val not in fl.options %}<option value="{{ val }}" selected>{{ val }}</option>{% endif %}</select>
+  {% elif fl.kind == 'date' %}
+  <input type="date" id="{{ key }}" name="{{ key }}" value="{{ val }}" class="{{ 'invalid' if errors and errors[key] }}">
+  {% elif fl.kind == 'number' %}
+  <input type="text" inputmode="decimal" id="{{ key }}" name="{{ key }}" value="{{ val }}" autocomplete="off" class="{{ 'invalid' if errors and errors[key] }}">
+  {% else %}
+  <input type="text" id="{{ key }}" name="{{ key }}" value="{{ val }}" maxlength="300" autocomplete="off">
+  {% endif %}{{ err(key) }}</div>
+{% endfor %}
+{{ support() }}
+{%- endmacro %}
+
+{# Дані для asset-props.js і підказки кабінетів — один раз на сторінку #}
+{% macro support() -%}
+<datalist id="as-rooms">{% for r in rooms %}<option value="{{ r }}">{% endfor %}</datalist>
+<script type="application/json" id="as-type-fields">{{ d.type_fields | tojson }}</script>
+<script src="{{ url_for('static', filename='asset-props.js') }}"></script>
+{%- endmacro %}
+
+{# Значення для показу в картці: [(підпис, текст)] — лише заповнені #}
+{% macro facts(a, attrs) -%}
+  {% if a.asset_type %}<dt>Тип</dt><dd>{{ prop_text('asset_type', a.asset_type) }}</dd>{% endif %}
+  {% if a.condition %}<dt>Стан</dt><dd>{{ prop_text('condition', a.condition) }}</dd>{% endif %}
+  {% if a.location or a.room %}<dt>Місце</dt><dd>{{ prop_text('location', a.location) if a.location else '' }}{% if a.room %}{{ ' · ' if a.location }}кабінет {{ a.room }}{% endif %}</dd>{% endif %}
+  {% if a.serial_number %}<dt>Серійний номер</dt><dd>{{ a.serial_number }}</dd>{% endif %}
+  {% if a.old_number %}<dt>Старий інв. номер</dt><dd>{{ a.old_number }}</dd>{% endif %}
+  {% for fl in d.fields if attrs.get(fl.id) %}<dt>{{ fl.name }}</dt><dd>{{ show_value(fl, attrs[fl.id]) }}</dd>{% endfor %}
+{%- endmacro %}
