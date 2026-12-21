@@ -1973,7 +1973,7 @@ html[data-theme="dark"][data-nav="side"] header nav { --nav-line: var(--line); }
 .as-inline { display: inline-flex; align-items: center; gap: 6px; }
 .as-dicts h2 { margin-top: 22px; }
 .as-dict-table input[type=text] { width: 100%; box-sizing: border-box; }
-.as-dict-table .as-dict-code { width: 70px; }
+.as-dict-table input.as-dict-code { width: 80px; }
 .as-dict-table tr.as-archived td { color: var(--muted); }
 .as-dict-simple { margin-bottom: 8px; }
 .as-dict-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 16px; margin: 6px 0 10px; }
@@ -1995,3 +1995,5 @@ html[data-theme="dark"][data-nav="side"] header nav { --nav-line: var(--line); }
 .as-import-dicts { padding-left: 18px; }
 .as-import-again { display: flex; gap: 8px; align-items: baseline; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--warn-line); background: var(--warn-faint); border-radius: 8px; }
 .as-import-rollback { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.as-dict-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.as-dict-del { color: var(--muted); }

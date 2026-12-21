@@ -72,18 +72,43 @@
           <td data-label="В архіві">{% if can_dicts %}<input type="checkbox" name="archived-{{ x.id }}" value="1" {{ 'checked' if x.archived }} aria-label="В архіві">{% else %}{{ 'так' if x.archived else '' }}{% endif %}</td>
         </tr>
         {% endfor %}
-        {% if can_dicts %}{% for _ in range(3) %}
-        <tr class="as-dict-new">
-          <input type="hidden" name="id" value="">
-          {% if key == 'conditions' %}<td data-label="Код"><input type="text" name="code" maxlength="10" class="as-dict-code" aria-label="Код"></td>{% endif %}
-          <td data-label="Назва"><input type="text" name="name" maxlength="100" placeholder="{{ 'Нова локація' if key == 'locations' else 'Новий стан' }}" aria-label="Назва"></td>
-          <td></td><td></td>
-        </tr>
-        {% endfor %}{% endif %}
       </tbody>
     </table>
     </div>
-    {% if can_dicts %}<button type="submit" class="btn btn-sm btn-primary">Зберегти {{ title | lower }}</button>{% endif %}
+    {% if can_dicts %}
+    <template class="as-dict-tpl"><tr class="as-dict-new">
+      <input type="hidden" name="id" value="">
+      {% if key == 'conditions' %}<td data-label="Код"><input type="text" name="code" maxlength="10" class="as-dict-code" aria-label="Код"></td>{% endif %}
+      <td data-label="Назва"><input type="text" name="name" maxlength="100" placeholder="{{ 'Нова локація' if key == 'locations' else 'Новий стан' }}" aria-label="Назва"></td>
+      <td></td><td><button type="button" class="btn-link as-dict-del" title="Прибрати рядок">✕</button></td>
+    </tr></template>
+    <div class="as-dict-actions">
+      <button type="button" class="btn btn-sm as-dict-add">+ {{ 'Додати локацію' if key == 'locations' else 'Додати стан' }}</button>
+      <button type="submit" class="btn btn-sm btn-primary">Зберегти {{ title | lower }}</button>
+    </div>
+    {% endif %}
   </form>
   {% endfor %}
 </div>
+{% if can_dicts %}
+<script>
+(function () {  // локації й стани: «+ Додати» — новий рядок (код стану — наступний за найбільшим); ✕ — прибрати незбережений
+  document.querySelectorAll('.as-dict-simple').forEach(form => {
+    const body = form.querySelector('tbody'), tpl = form.querySelector('.as-dict-tpl');
+    function add() {
+      const row = tpl.content.firstElementChild.cloneNode(true);
+      body.appendChild(row);
+      const code = row.querySelector('.as-dict-code');
+      if (code) {
+        const nums = [...body.querySelectorAll('.as-dict-code')].map(i => parseInt(i.value, 10)).filter(n => !isNaN(n));
+        code.value = nums.length ? Math.max(...nums) + 1 : 1;
+      }
+      row.querySelector('input[name=name]').focus();
+    }
+    form.querySelector('.as-dict-add').addEventListener('click', add);
+    body.addEventListener('click', e => { if (e.target.closest('.as-dict-del')) e.target.closest('tr').remove(); });
+    if (!body.querySelector('tr')) add();  // довідник порожній — одразу рядок для першого запису
+  });
+})();
+</script>
+{% endif %}
