@@ -2,12 +2,32 @@
 // data-value="<GUID>" data-label="<ім'я>"> усередині контейнера з data-emp-scope, де є <select class="emp-dept">.
 // Обрано відділ — підказки лише з нього («показати всіх» розширює); обрали працівника, а відділ порожній — відділ
 // підставляється з його картки 1С; «У резерв» — працівника не буває. Дані — <script id="emp-data"> [{guid, name, dept,
-// dept_name}]. Нові рядки форми: EmployeePicker.mount(el).
+// dept_name}]. Нові рядки форми: EmployeePicker.mount(el). «Оновити з 1С» (data-refresh — адреса) — щойно прийнятий
+// у 1С співробітник з'являється одразу: список перезавантажується з 1С і підказки показуються заново.
 window.EmployeePicker = (function () {
   const RESERVE = '__reserve__';
   const node = document.getElementById('emp-data');
   const people = node ? JSON.parse(node.textContent || '[]') : [];
   const byGuid = Object.fromEntries(people.map(p => [p.guid, p]));
+  const refreshUrl = node ? node.dataset.refresh : '';
+  let refreshing = null, refreshNote = '';
+  function refreshPeople() {  // один запит на сторінку, хоч скільки полів
+    if (refreshing) return refreshing;
+    refreshing = fetch(refreshUrl, { method: 'POST', headers: { 'X-Requested-With': 'fetch',
+        'X-CSRFToken': (document.querySelector('meta[name=csrf-token]') || {}).content || '' } })
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(data => {
+        const before = people.length;
+        people.splice(0, people.length, ...data.employees);
+        Object.keys(byGuid).forEach(k => delete byGuid[k]);
+        people.forEach(p => { byGuid[p.guid] = p; });
+        refreshNote = data.ok ? `Оновлено: ${people.length} працівників` + (people.length > before ? ` (+${people.length - before})` : '')
+                              : 'Не вдалося оновити список: ' + (data.error || 'помилка');
+      })
+      .catch(() => { refreshNote = 'Не вдалося оновити список — спробуйте ще раз'; })
+      .finally(() => { refreshing = null; });
+    return refreshing;
+  }
 
   function mount(box) {
     if (box.dataset.mounted) return;
@@ -84,6 +104,18 @@ window.EmployeePicker = (function () {
         li.className = 'emp-all';
         li.textContent = 'Показати працівників усіх відділів';
         li.addEventListener('mousedown', e => { e.preventDefault(); showAll = true; suggest(); });
+        list.appendChild(li);
+      }
+      if (refreshUrl) {
+        const li = document.createElement('li');
+        li.className = 'emp-all emp-refresh';
+        li.textContent = refreshing ? 'Оновлюю список…' : (refreshNote ? refreshNote + ' · оновити ще раз' : '↻ Немає в списку? Оновити список');
+        li.addEventListener('mousedown', e => {
+          e.preventDefault();
+          if (refreshing) return;
+          refreshPeople().then(() => { if (document.activeElement === input) suggest(); });
+          suggest();
+        });
         list.appendChild(li);
       }
       list.hidden = false;

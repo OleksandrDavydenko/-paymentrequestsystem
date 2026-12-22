@@ -57,6 +57,6 @@
   </div>
 </form>
 {% include "_asset_equiv.html" %}
-<script type="application/json" id="emp-data">{{ emp_data | tojson }}</script>
+<script type="application/json" id="emp-data" data-refresh="{{ url_for('assets.employees_refresh') }}">{{ emp_data | tojson }}</script>
 <script src="{{ url_for('static', filename='employee-picker.js') }}"></script>
 {% endblock %}

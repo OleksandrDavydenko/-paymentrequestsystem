@@ -77,7 +77,7 @@
   </div>
 </form>
 <datalist id="as-rooms">{% for r in rooms %}<option value="{{ r }}">{% endfor %}</datalist>
-<script type="application/json" id="emp-data">{{ emp_data | tojson }}</script>
+<script type="application/json" id="emp-data" data-refresh="{{ url_for('assets.employees_refresh') }}">{{ emp_data | tojson }}</script>
 <script src="{{ url_for('static', filename='employee-picker.js') }}"></script>
 <script src="{{ url_for('static', filename='asset-receive.js') }}"></script>
 {% endblock %}

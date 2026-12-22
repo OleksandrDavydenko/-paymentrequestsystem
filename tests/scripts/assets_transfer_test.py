@@ -105,4 +105,24 @@ check("notification setting listed for a responsible", "Мені передал�
 login("x@ftpua.com")
 check("…and hidden for someone without items", "Мені передали активи з іншої статті" not in page("/settings/notifications"))
 
+# ---------- вибір працівника: «Оновити з 1С» (щойно прийнятий співробітник — одразу)
+login("it@ftpua.com")
+check("move form: refresh address for the employee picker", "/assets/employees/refresh" in page(f"/assets/op/move?ids={tv}"))
+r = c.post("/assets/employees/refresh")
+data = r.get_json()
+check("refresh: employees reloaded, picker data back", r.status_code == 200 and data["ok"] and data["employees"]
+      and {"guid", "name", "dept", "dept_name"} <= set(data["employees"][0]))
+import web.assets_routes as ar
+calls = []
+_orig = ar.employees.refresh
+ar.employees.refresh = lambda: calls.append(1) or True
+c.post("/assets/employees/refresh")
+check("refresh: not more often than every few seconds", not calls)
+ar._emp_refresh["at"] = 0
+c.post("/assets/employees/refresh")
+check("refresh: after the pause — again", calls == [1])
+ar.employees.refresh = _orig
+login("x@ftpua.com")
+check("refresh: only for those who use the picker", c.post("/assets/employees/refresh").status_code == 403)
+
 print("ALL OK" if ok else "SOME FAILED")

@@ -9,10 +9,12 @@
 """
 import io
 import re
+import threading
+import time
 import uuid
 from datetime import date
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, url_for
 
 import asset_dicts
 import asset_import
@@ -46,6 +48,28 @@ def _codes():
 def _employee_options():
     """Співробітники з 1С (не звільнені): [{guid, name, department}] за прізвищем."""
     return [e for e in employees.all_employees() if not e.get("deleted")]
+
+
+EMP_REFRESH_PAUSE = 20  # секунд між оновленнями співробітників з 1С (будь-хто): не навантажувати Power BI
+_emp_refresh = {"at": 0.0, "lock": threading.Lock()}
+
+
+@bp.route("/assets/employees/refresh", methods=["POST"])
+@login_required
+@requires_section("assets")
+def employees_refresh(*, context):
+    """Вибір працівника (static/employee-picker.js): «Оновити з 1С» — щойно прийнятого в 1С співробітника видно
+    одразу, без чекання планового оновлення довідника. Співробітники й відділи; не частіше EMP_REFRESH_PAUSE."""
+    if not assets.can_edit_dicts(g.user["email"], g.roles):
+        abort(403)
+    error = None
+    with _emp_refresh["lock"]:
+        if time.monotonic() - _emp_refresh["at"] >= EMP_REFRESH_PAUSE:
+            _emp_refresh["at"] = time.monotonic()
+            departments.refresh()
+            if not employees.refresh():
+                error = employees.status()["error"] or "невідома помилка"
+    return jsonify(ok=not error, error=error, employees=_employee_data(), count=len(_employee_options()))
 
 
 def _employee_data():
