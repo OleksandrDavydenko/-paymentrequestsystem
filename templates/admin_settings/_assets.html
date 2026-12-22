@@ -53,8 +53,9 @@
     <p class="muted" style="margin:0 0 6px">За цими статтями в заявці з'являється блок «Матеріальні активи». Відповідальні
       бачать у меню «Активи» свої статті: підтверджують надходження й додають активи вручну. Адміністратор і фіндиректор
       бачать усе. Статтю шукайте за кодом чи назвою; під нею — власник статті в 1С (Owner{% if not budget_on() %}: видно,
-      коли ввімкнено бюджет{% endif %}). Відповідального — за прізвищем чи поштою.</p>
-    <datalist id="as-items-list">{% for code, it in asset_item_info.items() %}<option value="{{ code }} — {{ it.name }}"></option>{% endfor %}</datalist>
+      коли ввімкнено бюджет{% endif %}). Відповідального — за прізвищем чи поштою. Варіанти однієї статті (з розподілом,
+      пряма, позапланова — «Групи статей» чи однакова назва) — одним рядком: відповідальні ті самі для всіх варіантів.</p>
+    <datalist id="as-items-list">{% for code, it in asset_item_info.items() if not it.main or it.main == code %}<option value="{{ code }} — {{ it.name }}"></option>{% endfor %}</datalist>
     {# без .table-wrap: її прокрутка обрізала б список підказок пошуку людей #}
     <table class="stack as-items" id="as-items">
       <thead><tr><th>Стаття</th><th>Відповідальні</th><th></th></tr></thead>

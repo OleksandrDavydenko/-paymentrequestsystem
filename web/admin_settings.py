@@ -186,8 +186,7 @@ def _context(tab):
                    assets_fa_threshold=app_settings.get("assets_fa_threshold"), ASSETS_CURRENCIES=assets.CURRENCIES,
                    assets_mine_enabled=bool(app_settings.get("assets_mine_enabled")),
                    assets_manual=assets.manual_mode(), ASSETS_MANUAL_MODES=assets.MANUAL_MODES,
-                   asset_item_rows=[{"code": c, "people": [people.get(e) or {"email": e, "name": e} for e in emails]}
-                                    for c, emails in sorted(saved.items())],
+                   asset_item_rows=_asset_item_rows(saved, people),
                    asset_item_info=_asset_item_info(saved), asset_people=sorted(people.values(),
                                                                                key=lambda p: p["name"].lower()))
     elif tab == "request":
@@ -310,6 +309,21 @@ def _context(tab):
     return ctx
 
 
+def _asset_item_rows(saved, people):
+    """Статті з активами — рядком на статтю з усіма її варіантами (asset_dicts.family): представник і об'єднання
+    відповідальних усіх варіантів."""
+    import asset_dicts
+    rows, seen = [], set()
+    for code in sorted(saved):
+        if code in seen:
+            continue
+        fam = [c for c in asset_dicts.family(code)] or [code]
+        seen.update(fam)
+        emails = sorted({e for c in fam for e in saved.get(c, [])})
+        rows.append({"code": fam[0], "people": [people.get(e) or {"email": e, "name": e} for e in emails]})
+    return sorted(rows, key=lambda r: r["code"])
+
+
 def _asset_item_info(saved):
     """Довідник статей для пошуку на вкладці «Активи»: {код: {"name", "owner", "about"}}. owner — відділ-власник
     статті (Owner у 1С, з даних бюджету) і його керівник; about — що ще відомо (відділи розподілу / пряма)."""
@@ -325,6 +339,13 @@ def _asset_item_info(saved):
                 f" · керівник {head.get('name') or head.get('email')}" if head else "")
         about = ("з розподілом: " + ", ".join(i["departments"])) if i.get("departments") else "пряма стаття"
         info[i["code"]] = {"name": i["name"], "owner": owner, "about": about}
+    # варіанти статті (група): підказки пошуку — лише представник, під полем — усі варіанти
+    import asset_dicts
+    for code in list(info):
+        fam = asset_dicts.family(code)
+        if len(fam) > 1:
+            info[code]["variants"] = asset_dicts.family_label(fam)
+            info[code]["main"] = fam[0]
     for code in saved:
         info.setdefault(code, {"name": "немає в довіднику", "owner": "", "about": ""})
     return info
@@ -491,7 +512,8 @@ def _parse_item_groups(form, changes, errors):
 
 
 def _parse_asset_items(form, changes, errors):
-    """Статті з активами й відповідальні з форми вкладки «Активи»: ai-<N>-code / -emails / -remove."""
+    """Статті з активами й відповідальні з форми вкладки «Активи»: ai-<N>-code / -emails / -remove. Рядок — стаття
+    з усіма варіантами (з розподілом, пряма, позапланова — asset_dicts.family): відповідальні однакові для всіх."""
     import assets
     items, by_name = _items_index()
     known = set(items) | set(assets.items())
@@ -505,13 +527,16 @@ def _parse_asset_items(form, changes, errors):
         if code not in known:
             errors["asset_items"] = f"«Статті з активами»: статті {code} немає в довіднику"
             continue
+        import asset_dicts
+        family = asset_dicts.family(code) if code in items else [code]  # варіанти статті — з тими самими людьми
         emails = sorted({e.strip().lower() for e in (form.get(f"ai-{i}-emails") or "").replace(";", ",").split(",")
                          if e.strip()})
         bad = [e for e in emails if not assets.valid_email(e)]
         if bad:
             errors["asset_items"] = f"«Статті з активами», {code}: неправильна пошта {', '.join(bad)}"
             continue
-        result[code] = sorted(set(result.get(code, [])) | set(emails))
+        for c in family:
+            result[c] = sorted(set(result.get(c, [])) | set(emails))
     if result != assets.items():
         changes["asset_items"] = result
 

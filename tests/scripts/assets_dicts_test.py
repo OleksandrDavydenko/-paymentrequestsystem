@@ -184,6 +184,31 @@ post("/assets/new", {"name": "Тумба", "expense_code": FURN, "qty": "1", "pr
                      "department": dep, "received_on": today.isoformat(), "attr-colour": "Білий"})
 check("no type: common colour still saved", assets.attrs_of(next(a for a in assets.list_assets() if a["name"] == "Тумба"))
       == {"colour": "Білий"})
+tumba = next(a for a in assets.list_assets() if a["name"] == "Тумба")
+html = page(f"/assets/{tumba['id']}")
+check("card: purchase price in the purchase currency and in other currencies", "Ціна придбання" in html
+      and "<strong>9 000,00 UAH</strong>" in html and "У валютах" in html and " USD" in html and " EUR" in html
+      and "за курсом 1С на день внесення" in html)
+
+# ---------- налаштування: варіанти статті одним рядком, відповідальні — для всіх варіантів
+saved_items = assets.items()
+login("adm@ftpua.com")
+c.post("/admin/settings", data={"tab": "assets", "asset_items_sent": "1", "assets_enabled": "1", "assets_mine_enabled": "1",
+                                "assets_min_amount": "100", "assets_fa_threshold": "4000", "assets_currency": "USD",
+                                "assets_manual": "responsible",
+                                "ai-0-code": IT, "ai-0-emails": "it@ftpua.com", "ai-1-code": FURN, "ai-1-emails": "it@ftpua.com",
+                                "ai-2-code": "05.012", "ai-2-emails": "it@ftpua.com, x@ftpua.com"})
+items_now = assets.items()
+check("settings: a variant's code brings the whole item with the same people",
+      items_now.get("05.002") == items_now.get("05.012") == items_now.get("05.022") == ["it@ftpua.com", "x@ftpua.com"])
+html = page("/admin/settings?tab=assets")
+import json as _json, re as _re
+rows_html = _re.findall(r'name="ai-\d+-code" value="([^"]*)"', html)
+info = _json.loads(_re.search(r'id="as-items-info">(.*?)</script>', html, _re.S).group(1))
+check("settings: one row for the item, variants listed", len([v for v in rows_html if v.startswith("05.0")]) == 1
+      and rows_html and any(v.startswith("05.002 — ") for v in rows_html) and 'value="05.012 — ' not in html
+      and info["05.002"]["variants"].startswith("з розподілом 05.002 · пряма 05.012"))
+login("it@ftpua.com")
 
 # ---------- довідник кольорів: варіанти поля «Колір»
 C = {x["name"]: x for x in asset_dicts.colours()}

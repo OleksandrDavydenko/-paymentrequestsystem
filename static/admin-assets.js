@@ -26,6 +26,7 @@
     box.classList.remove('err');
     box.textContent = it.owner ? `Власник (Owner): ${it.owner}` : `Власника в 1С не вказано · ${it.about}`;
     if (it.owner && it.about) box.textContent += ` · ${it.about}`;
+    if (it.variants) box.textContent += ` · Варіанти: ${it.variants} — ті самі відповідальні`;
   }
 
   function peoplePicker(wrap) {

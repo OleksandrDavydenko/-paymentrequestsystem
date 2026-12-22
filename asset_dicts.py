@@ -140,6 +140,29 @@ def item_options(codes):
     return sorted(out, key=lambda o: o["label"].lower())
 
 
+def family(code):
+    """Усі варіанти статті (з розподілом → пряма → позапланова): збережена група статей, а без неї — однозначний збіг
+    за назвою (як «Заповнити за назвою»); інакше — сама стаття. Перший код — представник."""
+    import item_groups
+    if not code:
+        return []
+    g = item_groups.group_of(code)
+    if not g:
+        found, _ = item_groups.detect()
+        g = next((x for x in found if code in (x.get(r) for r in item_groups.ROLES)), None)
+        if g and any(item_groups.group_of(x[r]) for x in [g] for r in item_groups.ROLES if x.get(r)):
+            g = None  # частина вже в іншій збереженій групі — не змішуємо
+    return [g[r] for r in item_groups.ROLES if g.get(r)] if g else [code]
+
+
+def family_label(codes):
+    """«з розподілом 00000046 · пряма 00000109 · позапланова CR000018» — для кількох варіантів, інакше ""."""
+    if len(codes) < 2:
+        return ""
+    opt = item_options(codes)
+    return opt[0]["label"].split(" — ", 1)[1] if len(opt) == 1 and " — " in opt[0]["label"] else ", ".join(codes)
+
+
 def option_of(code, options):
     """Пункт item_options, до якого належить стаття (або None)."""
     return next((o for o in options if code in o["codes"]), None) if code else None
