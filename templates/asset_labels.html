@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+{# QR-наклейки для друку (assets_routes.labels): окрема сторінка без шапки сайту — у друк іде лише аркуш.
+   Наклейки розкладає static/asset-labels.js за вибраним форматом (термопринтер — одна наклейка на сторінку;
+   аркуш A4 — сітка); вибір запам'ятовується в браузері. На наклейці — QR (посилання на картку, його відкриває
+   звичайна камера телефона) і МА-номер. #}
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QR-наклейки · {{ app_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <style id="lbl-page-rule"></style>
+</head>
+<body class="lbl-body">
+  <div class="lbl-toolbar">
+    <div class="lbl-head">
+      <a href="{{ back }}" class="btn btn-sm">← Назад</a>
+      <h1>QR-наклейки <span class="muted">{{ items | length }} шт.</span></h1>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-primary" id="lbl-print"{% if not items %} disabled{% endif %}>🖨 Друкувати</button>
+    </div>
+    {% if total > limit %}<p class="flash error">Вибрано {{ total }} активів — за раз друкуємо не більше {{ limit }}; звузьте фільтр.</p>{% endif %}
+    {% if not items %}<p class="empty">Немає активів для друку — позначте їх у реєстрі або змініть фільтр.</p>{% endif %}
+    <div class="lbl-settings" id="lbl-settings">
+      <fieldset class="lbl-mode">
+        <legend>Друкую на</legend>
+        <label><input type="radio" name="mode" value="thermal"> термопринтері етикеток <span class="muted">(рулон, одна наклейка на сторінку)</span></label>
+        <label><input type="radio" name="mode" value="sheet"> аркуші A4 з наклейками <span class="muted">(звичайний принтер)</span></label>
+      </fieldset>
+      <div class="lbl-group" data-mode="thermal">
+        <label>Розмір наклейки
+          <select id="lbl-t-preset">
+            <option value="30x20">30 × 20 мм</option>
+            <option value="40x30">40 × 30 мм</option>
+            <option value="50x30">50 × 30 мм</option>
+            <option value="58x40">58 × 40 мм</option>
+            <option value="custom">інший…</option>
+          </select></label>
+        <span class="lbl-custom" data-for="lbl-t-preset">
+          <label>ширина, мм <input type="number" id="lbl-t-w" min="15" max="150" step="0.5"></label>
+          <label>висота, мм <input type="number" id="lbl-t-h" min="10" max="150" step="0.5"></label>
+        </span>
+      </div>
+      <div class="lbl-group" data-mode="sheet">
+        <label>Аркуш
+          <select id="lbl-s-preset">
+            <option value="3x8">24 на аркуші — 3 × 8, 70 × 37 мм</option>
+            <option value="4x10">40 на аркуші — 4 × 10, 52,5 × 29,7 мм</option>
+            <option value="5x13">65 на аркуші — 5 × 13, 38 × 21,2 мм</option>
+            <option value="custom">інший…</option>
+          </select></label>
+        <span class="lbl-custom" data-for="lbl-s-preset">
+          <label>колонок <input type="number" id="lbl-s-cols" min="1" max="10" step="1"></label>
+          <label>рядків <input type="number" id="lbl-s-rows" min="1" max="30" step="1"></label>
+          <label>наклейка, мм <input type="number" id="lbl-s-w" min="10" max="210" step="0.1"> ×
+            <input type="number" id="lbl-s-h" min="10" max="297" step="0.1"></label>
+          <label>поле зверху, мм <input type="number" id="lbl-s-top" min="0" max="50" step="0.1"></label>
+          <label>поле зліва, мм <input type="number" id="lbl-s-left" min="0" max="50" step="0.1"></label>
+          <label>проміжок, мм <input type="number" id="lbl-s-gx" min="0" max="20" step="0.1"> ×
+            <input type="number" id="lbl-s-gy" min="0" max="20" step="0.1"></label>
+        </span>
+        <label>Почати з наклейки № <input type="number" id="lbl-s-start" min="1" step="1" value="1">
+          <span class="muted">— щоб доклеїти початий аркуш</span></label>
+      </div>
+      <p class="muted lbl-hint">У вікні друку: масштаб 100 % (не «вмістити»), поля — «немає», без колонтитулів. Для
+        термопринтера виберіть його і той самий розмір паперу.</p>
+    </div>
+  </div>
+
+  <div class="lbl-sheets" id="lbl-sheets" aria-label="Попередній перегляд"></div>
+
+  {# Наклейки — один раз; asset-labels.js розкладає їх копії по сторінках #}
+  <div id="lbl-src" hidden>
+    {% for it in items %}<div class="lbl" title="{{ it.name }}"><div class="lbl-qr">{{ it.svg | safe }}</div><div class="lbl-inv"><span>{{ it.inv[:3] }}</span><span>{{ it.inv[3:] }}</span></div></div>{% endfor %}
+  </div>
+  <script src="{{ url_for('static', filename='asset-labels.js') }}"></script>
+</body>
+</html>

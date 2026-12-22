@@ -4,6 +4,21 @@
 {% block main_class %}wide{% endblock %}
 
 {% block content %}
+{# Сканер QR (static/asset-scan.js) — лише на телефонах і планшетах (сенсорний екран) #}
+<div class="as-scan-bar"><button type="button" class="btn btn-primary" id="as-scan-open">📷 Сканувати QR</button></div>
+<div class="as-scan" id="as-scan" hidden data-jsqr="{{ url_for('static', filename='vendor/jsQR.js') }}" data-url="{{ url_for('assets.scan') }}">
+  <video id="as-scan-video" playsinline muted autoplay></video>
+  <div class="as-scan-frame" aria-hidden="true"></div>
+  <div class="as-scan-panel">
+    <p class="as-scan-msg" id="as-scan-msg">Наведіть камеру на QR-код наклейки</p>
+    <form class="as-scan-manual" action="{{ url_for('assets.scan') }}" method="get">
+      <input type="text" name="c" placeholder="або введіть номер: МА-…, старий, серійний" autocomplete="off" aria-label="Номер активу">
+      <button type="submit" class="btn">Знайти</button>
+    </form>
+    <button type="button" class="btn" id="as-scan-close">Скасувати</button>
+  </div>
+</div>
+<script src="{{ url_for('static', filename='asset-scan.js') }}" defer></script>
 <nav class="tabs" aria-label="Розділи">
   <a href="{{ url_for('assets.index', tab='expected') }}" class="tab {{ 'active' if tab == 'expected' }}">Чекають надходження{% if expected %} <span class="count">{{ expected | length }}</span>{% endif %}</a>
   <a href="{{ url_for('assets.index', tab='register') }}" class="tab {{ 'active' if tab == 'register' }}">Реєстр</a>
@@ -91,6 +106,8 @@
     <h1 style="margin:0">Реєстр активів</h1>
     <span class="muted">{{ rows | length }} од.{% if own_only %} · ваші статті{% endif %}</span>
     <span class="spacer"></span>
+    {% if rows %}<a href="{{ url_for('assets.labels', **request.args.to_dict()) }}" target="_blank" class="btn btn-sm"
+       title="QR-наклейки для всіх активів за поточним фільтром">Друк QR ({{ rows | length }})</a>{% endif %}
     {% if can_add %}<a href="{{ url_for('assets.inventory_new') }}" class="btn btn-sm">Інвентаризація</a>{% endif %}
     {% if can_add_manual %}<a href="{{ url_for('assets.new') }}" class="btn btn-sm">Додати вручну</a>{% endif %}
     {% if 'admin' in roles %}<a href="{{ url_for('assets.import_start') }}" class="btn btn-sm">Перенести з Excel</a>{% endif %}
@@ -141,6 +158,7 @@
   {% if can_select %}
   <div class="as-bulk" id="as-bulk">
     <span class="muted" id="as-bulk-count">Позначте активи, щоб діяти з кількома одразу</span>
+    <button type="submit" class="btn btn-sm" formaction="{{ url_for('assets.labels') }}" formtarget="_blank" disabled>Друк QR</button>
     <button type="submit" class="btn btn-sm" formaction="{{ url_for('assets.operation', op='move') }}" disabled>Перемістити</button>
     <button type="submit" class="btn btn-sm" formaction="{{ url_for('assets.operation', op='place') }}" disabled>Місце чи стан</button>
     <button type="submit" class="btn btn-sm" formaction="{{ url_for('assets.operation', op='revalue') }}" disabled>Переоцінити</button>

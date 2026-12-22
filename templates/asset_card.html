@@ -10,6 +10,7 @@
     {% if category %}<span class="badge {{ 'blue' if category == 'fa' else 'grey' }}" title="{{ CATEGORY_HINTS[category] }}">{{ CATEGORIES[category] }}</span>{% endif %}
     <span class="badge {{ STATUS_COLORS[a.status] }}">{{ STATUSES[a.status] }}</span>
     <span class="spacer"></span>
+    {% if a.status != 'deleted' %}<a href="{{ url_for('assets.labels', ids=a.id) }}" target="_blank" class="btn btn-sm" title="Надрукувати QR-наклейку">QR-наклейка</a>{% endif %}
     <a href="{{ url_for('assets.index', tab='register') }}" class="btn btn-sm">До реєстру</a>
   </div>
   {% if ops %}

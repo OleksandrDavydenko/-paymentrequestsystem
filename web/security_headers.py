@@ -25,7 +25,8 @@ HEADERS = {
     "X-Frame-Options": "DENY",                      # для старих браузерів, що не знають frame-ancestors
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "same-origin",               # адреси заявок і файлів не йдуть на інші сайти
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    # камера — лише для сканера QR на сторінці «Активи» (static/asset-scan.js), і лише цьому сайту
+    "Permissions-Policy": "camera=(self), microphone=(), geolocation=(), payment=()",
 }
 HSTS = "max-age=31536000"  # рік: браузер більше не відкриє сайт через HTTP
 

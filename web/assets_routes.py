@@ -16,6 +16,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 import asset_dicts
 import asset_import
+import asset_qr
 import assets
 import clock
 import departments
@@ -490,6 +491,58 @@ def card(asset_id, *, context):
         can_note=assets.can_edit_note(a, g.user["email"], g.roles), NOTE_MAX=assets.NOTE_MAX, NAME_MAX=assets.NAME_MAX,
         same_batch=assets.same_batch(a), d=_dicts(), rooms=_rooms(), attrs=assets.attrs_of(a), KINDS=asset_dicts.KINDS,
         pv={**{k: a.get(k) or "" for k in assets.PROPS}, "attrs": assets.attrs_of(a)}, **_common())
+
+
+# ---------------------------------------------------------------- QR: посилання з наклейки, сканер, друк
+
+LABELS_MAX = 2000
+
+
+@bp.route("/a/<int:asset_id>")
+@login_required
+@requires_section("assets")
+def short(asset_id, *, context):
+    """Посилання з QR-наклейки (його відкриває звичайна камера телефона) — картка активу."""
+    if not _visible(assets.get(asset_id)):
+        abort(404)
+    return redirect(url_for("assets.card", asset_id=asset_id))
+
+
+@bp.route("/assets/scan")
+@login_required
+@requires_section("assets")
+def scan(*, context):
+    """Що відсканували сканером на сторінці «Активи» (чи ввели вручну): наш QR чи МА-номер — картка; старий
+    інвентарний чи серійний номер — картка, якщо одиниця одна, інакше пошук у реєстрі."""
+    rows = [a for a in assets.list_assets(_codes()) if _visible(a)]
+    kind, value = asset_qr.resolve(request.args.get("c"), rows, asset_qr.own_hosts(request.host))
+    if kind == "card":
+        return redirect(url_for("assets.card", asset_id=value))
+    if kind == "search":
+        flash(f"За кодом «{value}» кілька активів — виберіть потрібний", "info")
+    elif value:
+        flash(f"За кодом «{value}» нічого не знайдено (шукали за МА-номером, старим інв. і серійним номером)", "error")
+    return redirect(url_for("assets.index", tab="register", q=value or None))
+
+
+@bp.route("/assets/labels", methods=["GET", "POST"])
+@login_required
+@requires_section("assets")
+def labels(*, context):
+    """QR-наклейки для друку: вибрані в реєстрі (ids) або всі за фільтром реєстру (параметри як у реєстрі)."""
+    if request.values.getlist("ids"):
+        rows = _selected()
+    else:
+        rows, _ = _filters(assets.list_assets(_codes()), request.args)
+    rows = [a for a in rows if a["status"] != "deleted"]
+    total = len(rows)
+    rows = rows[:LABELS_MAX]
+    items = [{"id": a["id"], "inv": assets.inv_label(a["id"]), "name": a["name"],
+              "svg": asset_qr.svg(asset_qr.url_for_asset(a["id"]))} for a in rows]
+    back = url_for("assets.card", asset_id=rows[0]["id"]) if len(rows) == 1 and request.values.getlist("ids") \
+        else url_for("assets.index", tab="register", **{k: v for k, v in request.args.items() if k != "tab"})
+    return render_template("asset_labels.html", items=items, total=total, limit=LABELS_MAX, back=back,
+                           user_name=g.user["name"])
 
 
 @bp.route("/assets/<int:asset_id>/props", methods=["POST"])

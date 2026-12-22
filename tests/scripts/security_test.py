@@ -22,7 +22,7 @@ csp = h.get("Content-Security-Policy", "")
 check("CSP: only own origin, no framing, no plugins", "default-src 'self'" in csp and "frame-ancestors 'none'" in csp
       and "object-src 'none'" in csp and "form-action 'self'" in csp and "http" not in csp)
 check("other headers", h.get("X-Frame-Options") == "DENY" and h.get("X-Content-Type-Options") == "nosniff"
-      and h.get("Referrer-Policy") == "same-origin" and "camera=()" in h.get("Permissions-Policy", ""))
+      and h.get("Referrer-Policy") == "same-origin" and "camera=(self)" in h.get("Permissions-Policy", ""))
 check("no HSTS over plain HTTP", "Strict-Transport-Security" not in h)
 h = c.get("/login", headers={"X-Forwarded-Proto": "https"}).headers
 check("HSTS behind the HTTPS proxy", h.get("Strict-Transport-Security") == "max-age=31536000")

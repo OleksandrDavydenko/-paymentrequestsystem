@@ -1997,3 +1997,50 @@ html[data-theme="dark"][data-nav="side"] header nav { --nav-line: var(--line); }
 .as-import-rollback { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .as-dict-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .as-dict-del { color: var(--muted); }
+/* QR-наклейки (templates/asset_labels.html, static/asset-labels.js): розміри — у мм, задає скрипт */
+.lbl-body { background: #eef1f5; margin: 0; }
+.lbl-toolbar { background: #fff; border-bottom: 1px solid var(--line); padding: 12px 16px; position: sticky; top: 0; z-index: 2; }
+.lbl-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.lbl-head h1 { margin: 0; font-size: 20px; }
+.lbl-head .spacer { flex: 1; }
+.lbl-settings { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: flex-start; margin-top: 10px; }
+.lbl-settings fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 4px; }
+.lbl-settings legend { font-weight: 600; margin-bottom: 4px; }
+.lbl-group { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.lbl-group label, .lbl-custom label { display: inline-flex; align-items: center; gap: 6px; }
+.lbl-custom { display: inline-flex; flex-wrap: wrap; gap: 8px 14px; }
+.lbl-custom[hidden], .lbl-group[hidden] { display: none; }
+.lbl-settings input[type=number] { width: 70px; }
+.lbl-hint { flex-basis: 100%; margin: 0; font-size: 12px; }
+.lbl-sheets { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; align-items: flex-start; overflow-x: auto; }
+.lbl-page { position: relative; flex: none; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); overflow: hidden; }
+.lbl { box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: #fff; color: #000;
+  overflow: hidden; font-family: Arial, Helvetica, sans-serif; }
+.lbl-page-sheet .lbl { outline: 1px dashed #d5dbe3; }
+.lbl-row { flex-direction: row; }
+.lbl-col { flex-direction: column; }
+.lbl-qr { flex: none; }
+.lbl-qr svg { display: block; width: 100%; height: 100%; }
+.lbl-inv { font-weight: 700; white-space: nowrap; line-height: 1.1; letter-spacing: .02em; }
+.lbl-two .lbl-inv span { display: block; }
+@media print {
+  .lbl-body { background: #fff; }
+  .lbl-toolbar { display: none; }
+  .lbl-sheets { display: block; padding: 0; gap: 0; }
+  .lbl-page { box-shadow: none; margin: 0; break-after: page; page-break-after: always; }
+  .lbl-page:last-child { break-after: auto; page-break-after: auto; }
+  .lbl-page-sheet .lbl { outline: 0; }
+}
+/* Сканер QR на сторінці «Активи» (static/asset-scan.js): кнопка — лише на сенсорних екранах */
+.as-scan-bar { display: none; margin: 0 0 8px; }
+@media (pointer: coarse) { .as-scan-bar { display: flex; } }
+.as-scan-bar .btn { flex: 1; justify-content: center; font-size: 16px; padding: 10px 14px; }
+.as-scan { position: fixed; inset: 0; z-index: 1000; background: #000; color: #fff; display: flex; flex-direction: column; }
+.as-scan[hidden] { display: none; }
+.as-scan video { flex: 1; width: 100%; min-height: 0; object-fit: cover; }
+.as-scan-frame { position: absolute; left: 50%; top: 42%; width: min(70vw, 320px); aspect-ratio: 1; transform: translate(-50%, -50%);
+  border: 3px solid rgba(255, 255, 255, .9); border-radius: 16px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .35); pointer-events: none; }
+.as-scan-panel { position: relative; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #111; display: grid; gap: 10px; }
+.as-scan-msg { margin: 0; font-size: 14px; }
+.as-scan-manual { display: flex; gap: 8px; }
+.as-scan-manual input { flex: 1; min-width: 0; }
