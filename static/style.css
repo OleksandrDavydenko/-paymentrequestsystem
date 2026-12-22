@@ -2051,3 +2051,5 @@ html[data-theme="dark"][data-nav="side"] header nav { --nav-line: var(--line); }
 .as-op-sect { grid-column: 1 / -1; min-width: 0; margin: 4px 0 0; padding: 12px 0 2px; border: 0; border-top: 1px solid var(--line); }
 .as-op-sect legend { padding: 0 8px 0 0; font-weight: 600; font-size: 15px; }
 .as-op-sect > .form-grid { margin-top: 4px; }
+/* Актив чужої статті (templates/asset_foreign.html) */
+.as-foreign-note { margin: 8px 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--warn-faint); border: 1px solid var(--warn-line); }

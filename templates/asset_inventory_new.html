@@ -59,8 +59,8 @@
     <div class="field"><label for="inv-date" class="req">Дата інвентаризації</label>
       <input type="date" id="inv-date" name="held_on" value="{{ f.held_on or today.isoformat() }}" max="{{ today.isoformat() }}" class="{{ 'invalid' if errors.held_on }}">
       {% if errors.held_on %}<span class="err">{{ errors.held_on }}</span>{% endif %}</div>
-    <div class="field"><label for="inv-cur">Валюта ринкової вартості</label>
-      <select id="inv-cur" name="currency">{% for c in CURRENCIES %}<option value="{{ c }}" {{ 'selected' if (f.currency or cur) == c }}>{{ c }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Валюта ринкової вартості</label>
+      <span>{{ cur }} <span class="muted">— валюта обліку</span></span></div>
     <div class="field full"><label for="inv-note">Примітка</label>
       <input type="text" id="inv-note" name="note" maxlength="500" value="{{ f.note or '' }}" placeholder="Комісія, наказ…"></div>
   </div>

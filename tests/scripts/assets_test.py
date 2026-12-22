@@ -259,8 +259,10 @@ app_settings.set("assets_fa_threshold", 4000, "t")
 # ---------- доступ до реєстру: свої статті
 login("hr@ftpua.com")
 html = page("/assets?tab=register")
-check("other responsible doesn't see foreign assets", "Ноутбук Lenovo" not in html
-      and status(f"/assets/{units[0]['id']}") == 404)
+foreign = page(f"/assets/{units[0]['id']}")
+check("other responsible doesn't see foreign assets: only whose it is", "Ноутбук Lenovo" not in html
+      and "веде інший відповідальний" in foreign and "it@ftpua.com" in foreign and "/assets/op/" not in foreign
+      and "Первісна вартість" not in foreign)
 html = c.post(f"/assets/receive/{fr['id']}", data={"r-0-qty": "4", "r-0-price": "500", "r-0-dep": dep},
               follow_redirects=True).get_data(as_text=True)
 check("furniture received by HR", "у реєстр — 4 од." in html)
@@ -330,6 +332,10 @@ a = assets.get(srv)
 check("revaluation: current value set, initial cost and category kept", Decimal(a["current_value"]) == Decimal("4500")
       and Decimal(a["unit_cost"]) == Decimal("6000") and assets.category_of(a) == "fa"
       and assets.events_of(srv)[-1]["action"] == "revalued" and "первісна" in assets.events_of(srv)[-1]["comment"])
+html = page(f"/assets/op/revalue?ids={srv}")
+check("revalue: only in the accounting currency, no currency choice", 'name="currency"' not in html and "Нова вартість одиниці, USD" in html)
+c.post("/assets/op/revalue", data={"ids": srv, "value": "4 400", "currency": "EUR", "on": today.isoformat()})
+check("revalue: a posted other currency is ignored", assets.get(srv)["current_currency"] == "USD")
 html = c.post("/assets/op/writeoff", data={"ids": srv, "on": today.isoformat(), "comment": ""},
               follow_redirects=True).get_data(as_text=True)
 check("write off needs a reason", "причину списання" in html and assets.get(srv)["status"] == "in_use")

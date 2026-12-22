@@ -83,7 +83,9 @@ check("short link without login -> login page with next", r.status_code == 302 a
 login("it@ftpua.com")
 r = c.get(f"/a/{lap}")
 check("short link -> card", r.status_code == 302 and r.headers["Location"].endswith(f"/assets/{lap}"))
-check("short link: other's or missing asset -> 404", c.get(f"/a/{chair}").status_code == 404
+html = page(f"/a/{chair}")
+check("short link: other's asset -> whose it is; missing -> 404", "веде інший відповідальний" in html
+      and "fu@ftpua.com" in html and "Крісло" in html and "Первісна вартість" not in html and "/assets/op/" not in html
       and c.get("/a/999999").status_code == 404)
 
 # ---------- сканер
@@ -96,7 +98,9 @@ html = page(r.headers["Location"])
 check("scan: old link not found -> register search by the number", "q=3379529" in r.headers["Location"]
       and "«3379529» (з коду «https://m.assetmanagementforjira.com/assets/3379529») не знайдено" in html)
 html = c.get("/assets/scan", query_string={"c": "5550001"}, follow_redirects=True).get_data(as_text=True)
-check("scan: not visible / not found -> message", "нічого не знайдено" in html and "5550001" in html)
+check("scan: another item's asset -> whose it is", "веде інший відповідальний" in html and "fu@ftpua.com" in html)
+html = c.get("/assets/scan", query_string={"c": "9990001"}, follow_redirects=True).get_data(as_text=True)
+check("scan: not found anywhere -> message", "нічого не знайдено" in html and "9990001" in html)
 html = page("/assets?tab=register")
 check("register: scanner button and camera dialog", 'id="as-scan-open"' in html and "Сканувати QR" in html
       and "vendor/jsQR.js" in html and "asset-scan.js" in html)

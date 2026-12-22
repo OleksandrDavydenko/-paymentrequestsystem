@@ -80,7 +80,7 @@ check("letter to the new item's responsible", [x[0] for x in mails] == ["aho@ftp
       and "Вам передали активи: Телевізор Samsung" in mails[0][1] and f"МА-{tv:06d}" in mails[0][2]
       and f"code={AHO}" in mails[0][2])
 body = lambda h: h[h.find("<tbody"):h.find("</tbody>")]
-check("old responsible no longer sees it", c.get(f"/assets/{tv}").status_code == 404
+check("old responsible no longer sees it", "веде інший відповідальний" in page(f"/assets/{tv}")
       and f"МА-{tv:06d}" not in body(page("/assets?tab=register")))
 login("aho@ftpua.com")
 check("new responsible sees it and can act", c.get(f"/assets/{tv}").status_code == 200

@@ -78,14 +78,11 @@
       {% if errors.expense_code %}<span class="err">{{ errors.expense_code }}</span>{% endif %}</div></div>
     </div></fieldset>
     {% elif op == 'revalue' %}
-    <div class="field"><label for="op-value" class="req">Нова вартість одиниці</label>
+    <div class="field"><label for="op-value" class="req">Нова вартість одиниці, {{ cur }}</label>
       <div>
-        <div class="money-input {{ 'invalid' if errors.value }}">
-          <input type="text" inputmode="decimal" id="op-value" name="value" value="{{ f.value or '' }}" placeholder="0,00"
-                 autocomplete="off" data-equiv="op-value-equiv">
-          <select name="currency" aria-label="Валюта">{% for c in CURRENCIES %}<option value="{{ c }}" {{ 'selected' if (f.currency or cur) == c }}>{{ c }}</option>{% endfor %}</select>
-        </div>
-        <span class="field-hint" id="op-value-equiv">ринкова вартість однієї одиниці</span>
+        <input type="text" inputmode="decimal" id="op-value" name="value" value="{{ f.value or '' }}" placeholder="0,00"
+               autocomplete="off" class="{{ 'invalid' if errors.value }}">
+        <span class="field-hint">ринкова вартість однієї одиниці у валюті обліку ({{ cur }})</span>
       </div>
       {% if errors.value %}<span class="err">{{ errors.value }}</span>{% endif %}</div>
     {% endif %}
@@ -108,7 +105,6 @@
     <button type="submit" class="btn {{ 'btn-danger' if op == 'delete' else 'btn-primary' }}">{{ OPS[op] }}</button>
   </div>
 </form>
-{% if op == 'revalue' %}{% include "_asset_equiv.html" %}{% endif %}
 {% if op == 'move' %}<script type="application/json" id="emp-data" data-refresh="{{ url_for('assets.employees_refresh') }}">{{ emp_data | tojson }}</script>
 <script src="{{ url_for('static', filename='employee-picker.js') }}"></script>{% endif %}
 {% endblock %}

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{# Актив чужої статті (assets_routes._foreign): відсканували наклейку чи відкрили посилання, а актив веде інший
+   відповідальний — лише чий він: номер, назва, стаття, відповідальні. Без вартості, історії й дій. #}
+
+{% block title %}{{ inv(a.id) }} · {{ a.name }}{% endblock %}
+
+{% block content %}
+<div class="card assets-page as-foreign">
+  <div class="toolbar">
+    <h1 style="margin:0">{{ inv(a.id) }} · {{ a.name }}</h1>
+    <span class="badge {{ STATUS_COLORS[a.status] }}">{{ STATUSES[a.status] }}</span>
+    <span class="spacer"></span>
+    <a href="{{ url_for('assets.index', tab='register') }}" class="btn btn-sm">До реєстру</a>
+  </div>
+  <p class="as-foreign-note">Цей актив веде інший відповідальний — за статтею, якої немає серед ваших. Щоб щось
+    змінити (перемістити, списати), зверніться до нього.</p>
+  <dl class="as-facts">
+    <dt>Стаття</dt><dd>{{ item }}</dd>
+    <dt>Відповідальні</dt><dd>{% for name, email in people %}{{ name }} · <a href="mailto:{{ email }}">{{ email }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">не призначено — зверніться до адміністратора</span>{% endfor %}</dd>
+    {% if a.old_number %}<dt>Старий інв. номер</dt><dd>{{ a.old_number }}</dd>{% endif %}
+  </dl>
+</div>
+{% endblock %}

@@ -28,6 +28,7 @@ import filestore
 import notifications
 import request_numbers
 import storage as db
+import user_roles
 import workflow as wf
 from web.auth import login_required, requires, requires_section
 
@@ -504,6 +505,8 @@ def new(*, context):
 @requires_section("assets")
 def card(asset_id, *, context):
     a = assets.get(asset_id)
+    if a and not _visible(a) and a["status"] != "deleted":
+        return _foreign(a)
     if not _visible(a):
         abort(404)
     req = db.get_request(a["request_id"]) if a.get("request_id") else None
@@ -522,12 +525,22 @@ def card(asset_id, *, context):
 LABELS_MAX = 2000
 
 
+def _foreign(a):
+    """Актив чужої статті (відсканували наклейку чи відкрили посилання): лише чий він — номер, назва, стаття й
+    відповідальні з поштою. Без вартості, історії й дій."""
+    people = [(user_roles.display_name(e, e), e) for e in assets.responsible(a["expense_code"])]
+    return render_template("asset_foreign.html", a=a, item=assets.item_label(a["expense_code"]), people=people,
+                           **_common())
+
+
 @bp.route("/a/<int:asset_id>")
 @login_required
 @requires_section("assets")
 def short(asset_id, *, context):
-    """Посилання з QR-наклейки (його відкриває звичайна камера телефона) — картка активу."""
-    if not _visible(assets.get(asset_id)):
+    """Посилання з QR-наклейки (його відкриває звичайна камера телефона) — картка активу (чужої статті — довідка,
+    чий він)."""
+    a = assets.get(asset_id)
+    if not a or (a["status"] == "deleted" and not _visible(a)):
         abort(404)
     return redirect(url_for("assets.card", asset_id=asset_id))
 
@@ -539,7 +552,15 @@ def scan(*, context):
     """Що відсканували сканером на сторінці «Активи» (чи ввели вручну): наш QR чи МА-номер — картка; старий
     інвентарний чи серійний номер — картка, якщо одиниця одна, інакше пошук у реєстрі."""
     rows = [a for a in assets.list_assets(_codes()) if _visible(a)]
-    kind, value = asset_qr.resolve(request.args.get("c"), rows, asset_qr.own_hosts(request.host))
+    hosts = asset_qr.own_hosts(request.host)
+    kind, value = asset_qr.resolve(request.args.get("c"), rows, hosts)
+    if kind == "none" and _codes() is not None:  # серед своїх немає — може, це актив іншої статті: довідка, чий він
+        other_kind, other = asset_qr.resolve(request.args.get("c"), assets.list_assets(), hosts)
+        if other_kind == "card":
+            return redirect(url_for("assets.card", asset_id=other))
+        if other_kind == "search":
+            flash(f"За кодом «{other}» кілька активів інших статей — їх веде інший відповідальний", "error")
+            return redirect(url_for("assets.index", tab="register"))
     if kind == "card":
         return redirect(url_for("assets.card", asset_id=value))
     if kind == "search":
@@ -707,11 +728,9 @@ def operation(op, *, context):
                         return redirect(back if len(rows) == 1 and visible else url_for("assets.index", tab="register"))
         elif op == "revalue":
             value = assets.parse_money(f.get("value"))
-            cur = f.get("currency") if f.get("currency") in assets.CURRENCIES else None
+            cur = assets.currency()  # переоцінка — лише у валюті обліку
             if value is None or value < 0:
                 errors["value"] = "Вкажіть нову вартість одиниці (0 і більше)"
-            if not cur:
-                errors["value"] = "Виберіть валюту"
             if not errors:
                 assets.revalue(rows, value, cur, g.user, on, comment)
         elif op == "writeoff":
@@ -939,7 +958,7 @@ def inventory_new(*, context):
     f, errors = request.form, {}
     if request.method == "POST":
         held_on = _date(f.get("held_on"))
-        cur = f.get("currency") if f.get("currency") in assets.CURRENCIES else assets.currency()
+        cur = assets.currency()  # ринкова вартість — лише у валюті обліку
         posted = {int(x) for x in f.getlist("ids") if x.isdigit()}
         lines = []
         for a in rows:

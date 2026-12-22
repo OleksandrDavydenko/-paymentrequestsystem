@@ -186,9 +186,9 @@ check("no type: common colour still saved", assets.attrs_of(next(a for a in asse
       == {"colour": "Білий"})
 tumba = next(a for a in assets.list_assets() if a["name"] == "Тумба")
 html = page(f"/assets/{tumba['id']}")
-check("card: purchase price in the purchase currency and in other currencies", "Ціна придбання" in html
-      and "<strong>9 000,00 UAH</strong>" in html and "У валютах" in html and " USD" in html and " EUR" in html
-      and "за курсом 1С на день внесення" in html)
+check("card: original cost in the accounting currency, the purchase price only as a note", "Первісна вартість" in html
+      and " USD</strong>" in html and "куплено за 9 000,00 UAH" in html and " EUR" not in html
+      and "за курсом 1С на день внесення" in html and "Ціна придбання" not in html)
 
 # ---------- налаштування: варіанти статті одним рядком, відповідальні — для всіх варіантів
 saved_items = assets.items()

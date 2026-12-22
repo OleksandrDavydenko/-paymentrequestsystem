@@ -37,15 +37,14 @@
   <dl class="as-facts">
     <dt>Стаття</dt><dd><span class="exp-code-chip">{{ a.expense_code }}</span> {{ item_name(a.expense_code) }}</dd>
     {{ ap.facts(a, attrs) }}
-    {# Ціна придбання — у валюті, в якій купили (із заявки, вручну, з Excel); у валютах — перераховано за курсом 1С на
-       день внесення в реєстр (cost_uah / cost_usd / cost_eur), валюта порогів — першою #}
-    <dt>Ціна придбання</dt><dd>{% if a.unit_cost is none %}<span class="muted">невідома</span>{% else %}<strong>{{ amoney(a.unit_cost) }} {{ a.currency }}</strong>
-      <span class="muted">· валюта придбання</span>{% endif %}</dd>
-    {% if a.unit_cost is not none %}
-    {% set others = [cur] + (['USD', 'UAH', 'EUR'] | reject('equalto', cur) | list) %}
-    <dt>У валютах</dt><dd>{% set ns = namespace(any=false) %}{% for c in others if c != a.currency %}{% set v = a['cost_' ~ c | lower] %}{% if v is not none %}{% set ns.any = true %}{{ ' · ' if not loop.first }}{% if c == cur %}<strong>{{ amoney(v) }} {{ c }}</strong>{% else %}{{ amoney(v) }} {{ c }}{% endif %}{% endif %}{% endfor %}
-      {% if ns.any %}<span class="muted">· за курсом 1С на день внесення в реєстр</span>{% else %}<span class="muted">курсу 1С немає</span>{% endif %}</dd>
-    {% endif %}
+    {# Первісна вартість — у валюті обліку (порогів, cost_in): з неї категорія МШП / ОЗ і суми реєстру. Ціна й
+       валюта, за які купили (unit_cost + currency: із заявки, вручну, з Excel), — лише довідково поруч; у валюту обліку
+       перераховано за курсом 1С на день внесення в реєстр #}
+    <dt>Первісна вартість</dt><dd>{% if a.unit_cost is none %}<span class="muted">невідома</span>
+      {% elif a.currency == cur %}<strong>{{ amoney(a.unit_cost) }} {{ cur }}</strong>
+      {% elif cost is not none %}<strong>{{ amoney(cost) }} {{ cur }}</strong>
+        <span class="muted">· куплено за {{ amoney(a.unit_cost) }} {{ a.currency }}, у {{ cur }} — за курсом 1С на день внесення в реєстр</span>
+      {% else %}{{ amoney(a.unit_cost) }} {{ a.currency }} <span class="muted">· у {{ cur }} не перерахувати — курсу 1С немає</span>{% endif %}</dd>
     <dt>Поточна вартість</dt><dd>{% if a.current_value is not none %}{{ amoney(a.current_value) }} {{ a.current_currency }}
       {% if a.current_currency != cur and cost_now is not none %}<span class="muted">≈ {{ amoney(cost_now) }} {{ cur }}</span>{% endif %}
       <span class="muted">· оцінка {{ a.current_on | d }}</span>{% else %}<span class="muted">не оцінювали — як первісна</span>{% endif %}</dd>
