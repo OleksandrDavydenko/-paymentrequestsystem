@@ -555,18 +555,13 @@ def scan(*, context):
 @login_required
 @requires_section("assets")
 def labels(*, context):
-    """QR-наклейки для друку: вибрані в реєстрі (ids) або всі за фільтром реєстру (параметри як у реєстрі)."""
-    if request.values.getlist("ids"):
-        rows = _selected()
-    else:
-        rows, _ = _filters(assets.list_assets(_codes()), request.args)
-    rows = [a for a in rows if a["status"] != "deleted"]
+    """QR-наклейки для друку — лише явно вибрані: позначені в реєстрі чи з картки активу (ids)."""
+    rows = [a for a in _selected() if a["status"] != "deleted"]
     total = len(rows)
     rows = rows[:LABELS_MAX]
     items = [{"id": a["id"], "inv": assets.inv_label(a["id"]), "name": a["name"],
               "svg": asset_qr.svg(asset_qr.url_for_asset(a["id"]))} for a in rows]
-    back = url_for("assets.card", asset_id=rows[0]["id"]) if len(rows) == 1 and request.values.getlist("ids") \
-        else url_for("assets.index", tab="register", **{k: v for k, v in request.args.items() if k != "tab"})
+    back = url_for("assets.card", asset_id=rows[0]["id"]) if len(rows) == 1 else url_for("assets.index", tab="register")
     return render_template("asset_labels.html", items=items, total=total, limit=LABELS_MAX, back=back,
                            user_name=g.user["name"])
 

@@ -106,8 +106,6 @@
     <h1 style="margin:0">Реєстр активів</h1>
     <span class="muted">{{ rows | length }} од.{% if own_only %} · ваші статті{% endif %}</span>
     <span class="spacer"></span>
-    {% if rows %}<a href="{{ url_for('assets.labels', **request.args.to_dict()) }}" target="_blank" class="btn btn-sm"
-       title="QR-наклейки для всіх активів за поточним фільтром">Друк QR ({{ rows | length }})</a>{% endif %}
     {% if can_add %}<a href="{{ url_for('assets.inventory_new') }}" class="btn btn-sm">Інвентаризація</a>{% endif %}
     {% if can_add_manual %}<a href="{{ url_for('assets.new') }}" class="btn btn-sm">Додати вручну</a>{% endif %}
     {% if 'admin' in roles %}<a href="{{ url_for('assets.import_start') }}" class="btn btn-sm">Перенести з Excel</a>{% endif %}

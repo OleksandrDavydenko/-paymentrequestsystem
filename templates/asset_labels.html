@@ -21,7 +21,7 @@
       <button type="button" class="btn btn-primary" id="lbl-print"{% if not items %} disabled{% endif %}>🖨 Друкувати</button>
     </div>
     {% if total > limit %}<p class="flash error">Вибрано {{ total }} активів — за раз друкуємо не більше {{ limit }}; звузьте фільтр.</p>{% endif %}
-    {% if not items %}<p class="empty">Немає активів для друку — позначте їх у реєстрі або змініть фільтр.</p>{% endif %}
+    {% if not items %}<p class="empty">Немає активів для друку — позначте їх у реєстрі (кнопка «Друк QR») або відкрийте з картки активу.</p>{% endif %}
     <div class="lbl-settings" id="lbl-settings">
       <fieldset class="lbl-mode">
         <legend>Друкую на</legend>

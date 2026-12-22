@@ -108,12 +108,13 @@ html = page(f"/assets/labels?ids={lap},{mon}&ids={chair}")
 check("labels: selected visible assets only", html.count('class="lbl"') == 2 and INV(lap) in html and INV(mon) in html
       and INV(chair) not in html and html.count("<svg") >= 2 and "asset-labels.js" in html and "термопринтері" in html)
 html = page("/assets/labels?tab=register&q=Mouse")
-check("labels: all by the register filter", html.count('class="lbl"') == 2 and INV(mouse1) in html and INV(mouse2) in html
-      and "2 шт." in html)
+check("labels: only explicitly chosen — no printing by the filter", 'class="lbl"' not in html and "Немає активів для друку" in html)
+html = page(f"/assets/labels?ids={mouse1},{mouse2}")
+check("labels: two chosen", html.count('class="lbl"') == 2 and INV(mouse1) in html and INV(mouse2) in html and "2 шт." in html)
 html = page("/assets/labels?ids=999999")
 check("labels: nothing to print", "Немає активів для друку" in html and 'class="lbl"' not in html)
 html = page("/assets?tab=register")
-check("register: print buttons", "Друк QR (4)" in html and 'formaction="/assets/labels"' in html)
+check("register: print only for the selected", "Друк QR (" not in html and 'formaction="/assets/labels"' in html)
 check("card: label button", f"/assets/labels?ids={lap}" in page(f"/assets/{lap}"))
 
 print("ALL PASSED" if ok else "SOME FAILED")
