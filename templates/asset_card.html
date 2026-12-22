@@ -42,6 +42,7 @@
        перераховано за курсом 1С на день внесення в реєстр #}
     <dt>Первісна вартість</dt><dd>{% if a.unit_cost is none %}<span class="muted">невідома</span>
       {% elif a.currency == cur %}<strong>{{ amoney(a.unit_cost) }} {{ cur }}</strong>
+        <span class="muted">· куплено за {{ amoney(a.unit_cost) }} {{ a.currency }}</span>
       {% elif cost is not none %}<strong>{{ amoney(cost) }} {{ cur }}</strong>
         <span class="muted">· куплено за {{ amoney(a.unit_cost) }} {{ a.currency }}, у {{ cur }} — за курсом 1С на день внесення в реєстр</span>
       {% else %}{{ amoney(a.unit_cost) }} {{ a.currency }} <span class="muted">· у {{ cur }} не перерахувати — курсу 1С немає</span>{% endif %}</dd>

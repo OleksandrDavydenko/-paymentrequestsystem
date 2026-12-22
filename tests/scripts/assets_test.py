@@ -332,6 +332,8 @@ a = assets.get(srv)
 check("revaluation: current value set, initial cost and category kept", Decimal(a["current_value"]) == Decimal("4500")
       and Decimal(a["unit_cost"]) == Decimal("6000") and assets.category_of(a) == "fa"
       and assets.events_of(srv)[-1]["action"] == "revalued" and "первісна" in assets.events_of(srv)[-1]["comment"])
+check("card: bought in the accounting currency — the note says so too", "куплено за" in page(f"/assets/{srv}")
+      and f" {assets.get(srv)['currency']}" in page(f"/assets/{srv}"))
 html = page(f"/assets/op/revalue?ids={srv}")
 check("revalue: only in the accounting currency, no currency choice", 'name="currency"' not in html and "Нова вартість одиниці, USD" in html)
 c.post("/assets/op/revalue", data={"ids": srv, "value": "4 400", "currency": "EUR", "on": today.isoformat()})
