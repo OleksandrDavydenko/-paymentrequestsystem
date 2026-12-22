@@ -640,12 +640,35 @@ def operation(op, *, context):
         if on is None:
             errors["on"] = "Вкажіть дату (не пізніше сьогодні)"
         if op == "move":
-            dept, reserve, place_error = _place(f.get("department"))
-            emp = None if reserve else _employee(f.get("employee"))
-            if place_error:
-                errors["department"] = "Виберіть відділ або «У резерв»"
+            # відділ і працівник та / або інша стаття (інший відповідальний); «не змінювати» — KEEP
+            keep_place = f.get("department", KEEP) == KEEP
+            new_code = None
+            if f.get("expense_code", KEEP) != KEEP:
+                new_code = f.get("expense_code") if f.get("expense_code") in assets.items() else None
+                if not new_code:
+                    errors["expense_code"] = "Виберіть статтю зі списку"
+                elif all(a["expense_code"] == new_code for a in rows):
+                    new_code = None  # та сама стаття — нічого передавати
+            if not keep_place:
+                dept, reserve, place_error = _place(f.get("department"))
+                emp = None if reserve else _employee(f.get("employee"))
+                if place_error:
+                    errors["department"] = "Виберіть відділ або «У резерв»"
+            elif f.get("employee"):
+                errors["department"] = "Щоб закріпити за працівником, виберіть і відділ"
+            elif not new_code and not errors.get("expense_code"):
+                errors["department"] = "Виберіть новий відділ або іншу статтю"
             if not errors:
-                assets.move(rows, dept, emp, g.user, on, comment)
+                if not keep_place:
+                    assets.move(rows, dept, emp, g.user, on, comment)
+                if new_code:
+                    assets.change_item(rows, new_code, g.user, on, comment)
+                    flash(f"Передано статті {assets.item_label(new_code)}: "
+                          + ", ".join(assets.inv_label(a["id"]) for a in rows[:20])
+                          + (f" і ще {len(rows) - 20}" if len(rows) > 20 else ""), "success")
+                    if keep_place:
+                        visible = [a for a in rows if _visible(assets.get(a["id"]))]
+                        return redirect(back if len(rows) == 1 and visible else url_for("assets.index", tab="register"))
         elif op == "place":
             values = {}
             for key, field, items in (("location", "p-loc", asset_dicts.locations()),
@@ -683,7 +706,8 @@ def operation(op, *, context):
         if not errors:
             flash(f"{OP_DONE[op]}: " + ", ".join(assets.inv_label(a["id"]) for a in rows[:20])
                   + (f" і ще {len(rows) - 20}" if len(rows) > 20 else ""), "success")
-            return redirect(url_for("assets.index", tab="register") if op == "delete" or len(rows) > 1 else back)
+            gone = len(rows) == 1 and not _visible(assets.get(rows[0]["id"]))  # передали статтю, яку людина не веде
+            return redirect(url_for("assets.index", tab="register") if op == "delete" or len(rows) > 1 or gone else back)
         flash("Перевірте виділені поля", "error")
     for a in rows:
         a["cost_now"] = assets.current_in(a)
@@ -691,7 +715,8 @@ def operation(op, *, context):
         "asset_op.html", op=op, OPS=assets.OPS, rows=rows, f=f, errors=errors, back=back, today=clock.today(),
         departments=departments.get_departments(), emp_data=_employee_data(), RESERVE=RESERVE,
         emp_name=(_employee(f.get("employee")) or {}).get("name") or "", CURRENCIES=assets.CURRENCIES,
-        asset_rates=assets.rates_for_js(), d=_dicts(), rooms=_rooms(), KEEP=KEEP, **_common())
+        asset_rates=assets.rates_for_js(), d=_dicts(), rooms=_rooms(), KEEP=KEEP,
+        item_opts=asset_dicts.item_options(assets.items()) if op == "move" else [], **_common())
 
 
 # ---------------------------------------------------------------- перенесення з попередньої програми обліку

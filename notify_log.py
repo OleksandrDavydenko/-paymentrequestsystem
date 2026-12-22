@@ -30,6 +30,7 @@ EVENT_LABELS = {
     "error_alert": "помилка сайту", "withdraw": "відкликано автором", "cancel": "скасовано автором",
     "approver_reminder": "нагадування погоджувачу", "pay_orphan": "нікому оплатити",
     "assets_expected": "активи: підтвердити надходження", "asset_assigned": "актив закріплено",
+    "asset_transferred": "активи передано іншій статті",
 }
 CHANNELS = {"email": "Пошта", "telegram": "Telegram", "-": "—"}
 

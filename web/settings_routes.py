@@ -37,7 +37,7 @@ def notification_settings(*, context):
     if assets.enabled():  # «За мною закріпили актив» — усім; «підтвердити надходження» — відповідальним за статтями
         groups.append("assets")
         if not assets.items_of(email):
-            hidden.add("assets_expected")
+            hidden.update({"assets_expected", "asset_transferred"})
     events = [(code, label, group) for code, (label, group, _) in user_prefs.EVENTS.items()
               if group in groups and code not in hidden]
     if request.method == "POST":

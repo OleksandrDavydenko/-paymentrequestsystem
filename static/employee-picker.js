@@ -36,12 +36,13 @@ window.EmployeePicker = (function () {
     box.append(hidden, input, clear, list);
     let found = [], active = -1, showAll = false;
 
-    const deptValue = () => (dept ? dept.value : '');
+    const KEEP = '__keep__';  // «не змінювати» відділ (переміщення) — як порожній
+    const deptValue = () => (dept && dept.value !== KEEP ? dept.value : '');
     function pick(p) {
       hidden.value = p.guid;
       input.value = p.name;
       list.hidden = true;
-      if (dept && !dept.value && p.dept && [...dept.options].some(o => o.value === p.dept)) {
+      if (dept && !deptValue() && p.dept && [...dept.options].some(o => o.value === p.dept)) {
         dept.value = p.dept;
         dept.dispatchEvent(new Event('change', {bubbles: true}));
       }

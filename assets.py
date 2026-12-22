@@ -45,7 +45,7 @@ EVENTS = {"received": "Надходження із заявки", "manual": "Д�
           "revalued": "Переоцінка", "written_off": "Списання", "inv_found": "Інвентаризація: є в наявності",
           "inv_missing": "Інвентаризація: не знайдено", "deleted": "Видалено адміністратором",
           "note": "Примітку змінено", "renamed": "Назву змінено", "props": "Властивості змінено",
-          "imported": "Перенесено з попереднього обліку"}
+          "imported": "Перенесено з попереднього обліку", "transferred": "Передано іншій статті"}
 MANUAL_MODES = {"responsible": "Відповідальні за статтями й адміністратор",
                 "admin": "Лише адміністратор",
                 "off": "Заборонено: активи потрапляють у реєстр лише із заявок"}
@@ -866,6 +866,33 @@ def move(assets_, department, employee, user, on, comment=""):
     store().update(changes)
     if emp.get("email") and assigned:
         _notify_assigned({emp["email"]: assigned}, user, "переміщення")
+
+
+def item_label(code):
+    """«00000087 Мебель і аксесуари» — стаття для історії й листів."""
+    import expense_items
+    name = expense_items.get_name(code) if code else None
+    return f"{code} {name}" if name else (code or "—")
+
+
+def change_item(assets_, code, user, on, comment=""):
+    """Передати іншій статті (іншому відповідальному): нова стаття активу — його бачить і веде відповідальний за нею.
+    Категорія, вартість і заявка-джерело не змінюються, стара стаття — в історії. Відповідальним за новою статтею —
+    лист. Повертає змінені одиниці."""
+    moved = [a for a in assets_ if a["expense_code"] != code]
+    if not moved:
+        return []
+    store().update([(a["id"], {"expense_code": code},
+                     _event("transferred", user, a.get("department"), a.get("employee_name"),
+                            _join(f"Стаття: {item_label(a['expense_code'])} → {item_label(code)}", comment), on))
+                    for a in moved])
+    import notifications  # тут, як у _notify_assigned
+    by_old = {}
+    for a in moved:
+        by_old.setdefault(a["expense_code"], []).append(a)
+    for old, units in by_old.items():
+        notifications.send_assets_transferred(units, old, code, user)
+    return moved
 
 
 def revalue(assets_, value, cur, user, on, comment=""):

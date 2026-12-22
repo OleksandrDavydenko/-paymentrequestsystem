@@ -7,7 +7,8 @@
   {% for a in rows %}<input type="hidden" name="ids" value="{{ a.id }}">{% endfor %}
   <div class="toolbar"><h1 style="margin:0">{{ OPS[op] }}{% if rows | length > 1 %}: {{ rows | length }} од.{% endif %}</h1></div>
   <p class="muted as-hint">
-    {% if op == 'move' %}Новий відділ і, за потреби, працівник (без працівника — актив закріплено за відділом).
+    {% if op == 'move' %}Новий відділ і, за потреби, працівник (без працівника — актив закріплено за відділом) та / або
+      інша стаття — інший відповідальний. Що не змінюєте, лишіть «не змінювати».
     {% elif op == 'place' %}Нова локація, кабінет чи стан — однаково для всіх вибраних; що не змінюєте, лишіть «не змінювати».
       Відділ і працівник лишаються ті самі.
     {% elif op == 'revalue' %}Поточна (ринкова) вартість одиниці. Первісна вартість і категорія МШП / ОЗ не змінюються.
@@ -17,12 +18,13 @@
     Дія потрапить в історію кожного активу.</p>
   <div class="table-wrap">
   <table class="stack as-op-list">
-    <thead><tr><th>№</th><th>Найменування</th><th>Відділ</th><th>Працівник</th>{% if op == 'place' %}<th>Місце</th><th>Стан</th>{% else %}<th class="num">Поточна, {{ cur }}</th>{% endif %}</tr></thead>
+    <thead><tr><th>№</th><th>Найменування</th>{% if op == 'move' %}<th>Стаття</th>{% endif %}<th>Відділ</th><th>Працівник</th>{% if op == 'place' %}<th>Місце</th><th>Стан</th>{% else %}<th class="num">Поточна, {{ cur }}</th>{% endif %}</tr></thead>
     <tbody>
       {% for a in rows %}
       <tr>
         <td data-label="№">{{ inv(a.id) }}</td>
         <td data-label="Найменування">{{ a.name }}</td>
+        {% if op == 'move' %}<td data-label="Стаття">{{ a.expense_code }} {{ item_name(a.expense_code) }}</td>{% endif %}
         <td data-label="Відділ">{{ dept_name(a.department) if a.department else '—' }}</td>
         <td data-label="Працівник">{{ a.employee_name or '—' }}</td>
         {% if op == 'place' %}
@@ -37,15 +39,23 @@
 
   <div class="form-grid as-op-fields">
     {% if op == 'move' %}
-    <div class="field"><label for="op-dep" class="req">Відділ</label>
+    <div class="field"><label for="op-dep">Відділ</label>
       <select id="op-dep" name="department" class="emp-dept {{ 'invalid' if errors.department }}">
-        <option value="">—</option>
+        <option value="{{ KEEP }}">— не змінювати —</option>
         <option value="{{ RESERVE }}" {{ 'selected' if f.department == RESERVE }}>У резерв (без відділу й працівника)</option>
         {% for d in departments %}<option value="{{ d.code }}" {{ 'selected' if f.department == d.code }}>{{ d.name }}</option>{% endfor %}
       </select>
       {% if errors.department %}<span class="err">{{ errors.department }}</span>{% endif %}</div>
     <div class="field"><label>Працівник</label>
       <div class="emp-pick" data-name="employee" data-value="{{ f.employee or '' }}" data-label="{{ emp_name }}"></div></div>
+    <div class="field full"><label for="op-code">Стаття</label>
+      <div><select id="op-code" name="expense_code" class="{{ 'invalid' if errors.expense_code }}">
+        <option value="{{ KEEP }}">— не змінювати —</option>
+        {% for o in item_opts %}<option value="{{ o.value }}" {{ 'selected' if f.expense_code and f.expense_code != KEEP and f.expense_code in o.codes }}>{{ o.label }}</option>{% endfor %}
+      </select>
+      <span class="field-hint">Передати іншому відповідальному: актив зникне з вашого реєстру (якщо ви не ведете й ту
+        статтю) і з'явиться в реєстрі відповідального за новою статтею; йому прийде лист.</span>
+      {% if errors.expense_code %}<span class="err">{{ errors.expense_code }}</span>{% endif %}</div></div>
     {% elif op == 'place' %}
     <div class="field"><label for="p-loc">Локація</label>
       <select id="p-loc" name="p-loc" class="{{ 'invalid' if errors['p-loc'] }}">

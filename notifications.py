@@ -539,6 +539,42 @@ def send_assets_expected(req):
         return []
 
 
+def send_assets_transferred(units, old_code, new_code, actor):
+    """Відповідальним за новою статтею: їм передали активи з іншої статті (assets.change_item). Одним листом кожному;
+    самому собі не надсилаємо. Повертає, кому надіслано. Помилки не ламають дію."""
+    try:
+        import assets
+        if not units or not enabled() or muted_by_test_mode():
+            return []
+        names = {}
+        for a in units:
+            names.setdefault(a["name"], []).append(assets.inv_label(a["id"]))
+        items = [f"{name} — {len(nums)} шт. ({', '.join(nums[:10])}{' …' if len(nums) > 10 else ''})"
+                 for name, nums in names.items()]
+        first = units[0]["name"] if len(names) == 1 else "матеріальні активи"
+        subject = f"Вам передали активи: {first}" + (f" ({len(units)} шт.)" if len(units) > 1 else "")
+        who = actor.get("name") or actor.get("email")
+        sent = []
+        for email in assets.responsible(new_code):
+            if email == (actor.get("email") or "").lower():
+                continue
+            args = {"headline": "Вам передали матеріальні активи з іншої статті",
+                    "intro": f"{who} передав(-ла) активи у статтю, за яку ви відповідаєте: тепер вони у вашому реєстрі, "
+                             "і ви ведете їх далі (переміщення, інвентаризація, списання).",
+                    "items": items, "facts": [("Зі статті", assets.item_label(old_code)),
+                                              ("У статтю", assets.item_label(new_code)), ("Передав(-ла)", who)],
+                    "link": _base_url("assets.index", tab="register", code=new_code), "button": "Відкрити реєстр",
+                    "tg_lines": [*items, f"{assets.item_label(old_code)} → {assets.item_label(new_code)}",
+                                 f"Передав(-ла): {who}"]}
+            if _asset_mail(email, "asset_transferred", subject, args, "asset_transferred",
+                           f"ви відповідальний за статтю {new_code} з матеріальними активами"):
+                sent.append(email)
+        return sent
+    except Exception:
+        logger.exception("Не вдалося підготувати лист про передачу активів іншій статті")
+        return []
+
+
 def send_asset_assigned(email, units, actor, how):
     """Працівнику: за ним закріпили матеріальні активи (units — записи реєстру; how — «надходження», «переміщення»…).
     Одним листом на всі одиниці. Самому собі не надсилаємо. Помилки не ламають дію."""
