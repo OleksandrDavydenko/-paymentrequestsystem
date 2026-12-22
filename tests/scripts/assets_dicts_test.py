@@ -1,6 +1,6 @@
 """Активи: довідники (типи зі своїми полями й статтею, поля, локації, стани) — хто змінює, хто лише бачить, журнал;
 властивості активу (тип, стан, місце, номери, поля типу) у ручному додаванні, надходженні й картці (подія в історії);
-фільтри й пошук реєстру за серійним і старим номером; дія «Змінити місце чи стан»; актив без вартості."""
+фільтри й пошук реєстру за серійним і старим номером; місце й стан у дії «Перемістити»; актив без вартості."""
 import os, sys, tempfile
 sys.path.insert(0, os.getcwd())
 tmp = tempfile.mkdtemp()
@@ -225,10 +225,14 @@ check("filter by location and condition", page(f"/assets?tab=register&loc={HO}")
 html = page("/assets?tab=register")
 check("register: place column and type under the name", "каб. 104" in html and "Ноутбук · стан 2" in html)
 
-# ---------- «Змінити місце чи стан» для кількох
+# ---------- місце й стан — у дії «Перемістити» (окремої «Змінити місце чи стан» немає), для кількох
 ids = ",".join(str(a["id"]) for a in lap)
-html = post(f"/assets/op/place?ids={ids}", {"ids": [a["id"] for a in lap], "p-loc": "__keep__", "p-cond": "__keep__",
-                                             "on": today.isoformat()})
+html = page(f"/assets/op/move?ids={ids}")
+check("move form: three blocks — who, place and condition, item", "Кому закріплено" in html and "Місце й стан" in html
+      and "Стаття — хто веде актив" in html and 'name="p-loc"' in html and 'name="p-cond"' in html
+      and "/assets/op/place" not in page(f"/assets/{lap[0]['id']}") and "Змінити місце чи стан" not in page(f"/assets/{lap[0]['id']}"))
+html = post(f"/assets/op/move?ids={ids}", {"ids": [a["id"] for a in lap], "department": "__keep__", "p-loc": "__keep__",
+                                            "p-cond": "__keep__", "expense_code": "__keep__", "on": today.isoformat()})
 check("place: nothing chosen is refused", "Виберіть, що змінити" in html)
 post("/assets/op/place", {"ids": [a["id"] for a in lap], "p-loc": L2[[k for k in L2 if L2[k]["name"] == "Poland"][0]]["id"],
                           "p-cond": "__keep__", "room-set": "1", "p-room": "", "on": today.isoformat(), "comment": "переїзд"})
@@ -237,6 +241,12 @@ check("place: location changed, room cleared, condition kept", all(
     assets.prop_text("location", a["location"]) == "Poland" and not a["room"] for a in moved)
       and moved[0]["condition"] == cond["2"] and moved[1]["condition"] == cond["1"]
       and "переїзд" in assets.events_of(moved[0]["id"])[-1]["comment"])
+dep2 = [d for d in departments.get_map() if d != dep][0]
+post("/assets/op/move", {"ids": moved[0]["id"], "department": dep2, "p-loc": "__keep__", "p-cond": cond["3"],
+                         "expense_code": "__keep__", "on": today.isoformat()})
+a1 = assets.get(moved[0]["id"])
+check("move: department and condition in one action", a1["department"] == dep2 and a1["condition"] == cond["3"]
+      and [e["action"] for e in assets.events_of(a1["id"])][-2:] == ["moved", "props"])
 
 # ---------- надходження із заявки: тип і місце рядка
 login("ini@ftpua.com")

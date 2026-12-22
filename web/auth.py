@@ -92,9 +92,10 @@ def _app_user(claims, email):
     return (claims.get("oid") or (known or {}).get("id") or email.lower()), set()
 
 
-def requires(*needed):
+def requires(*needed, employee_ok=False):
     """Після @login_required: заповнює g.user / g.roles і перевіряє доступ.
-    Без жодної ролі (або без потрібної) — сторінка «Немає доступу»."""
+    Без жодної ролі (або без потрібної) — сторінка «Немає доступу». employee_ok — сторінка відкрита й без ролі
+    кожному, кого за поштою знайдено серед співробітників 1С («Мої активи»: закріплене за ним)."""
     def deco(view):
         @wraps(view)
         def wrapper(*args, context, **kwargs):
@@ -132,11 +133,27 @@ def requires(*needed):
                 visible = visible | {"assets"}
             # «До оплати» й «Оплачені» — лише свої види оплати з 1С (режим «За роллю і видом оплати», pay_access.py)
             g.roles = wf.RoleSet(roles, heads, views, pay_only, visible, pay_access.pay_types_for(roles, email))
+            if (not g.roles and not visible) and employee_ok and _is_employee(email):
+                return view(*args, context=context, **kwargs)
             if (not g.roles and not visible) or (needed and not g.roles & set(needed)):
-                return render_template("no_access.html", user_name=g.user["name"], missing=needed), 403
+                return render_template("no_access.html", user_name=g.user["name"], missing=needed,
+                                       mine_link=not g.roles and not visible and _has_assets(email)), 403
             return view(*args, context=context, **kwargs)
         return wrapper
     return deco
+
+
+def _is_employee(email):
+    import employees
+    return bool(employees.all_by_email(email))
+
+
+def _has_assets(email):
+    """Людина без ролі, за якою закріплено активи, — на «Немає доступу» посилання на «Мої активи»."""
+    try:
+        return assets.mine_enabled() and bool(assets.of_employee(email))
+    except Exception:
+        return False
 
 
 def requires_section(code):

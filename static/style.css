@@ -2047,3 +2047,7 @@ html[data-theme="dark"][data-nav="side"] header nav { --nav-line: var(--line); }
 .as-scan-msg { margin: 0; font-size: 14px; }
 .as-scan-manual { display: flex; gap: 8px; }
 .as-scan-manual input { flex: 1; min-width: 0; }
+/* «Перемістити» (templates/asset_op.html): блоки «Кому закріплено», «Місце й стан», «Стаття» — розділені лінією */
+.as-op-sect { grid-column: 1 / -1; min-width: 0; margin: 4px 0 0; padding: 12px 0 2px; border: 0; border-top: 1px solid var(--line); }
+.as-op-sect legend { padding: 0 8px 0 0; font-weight: 600; font-size: 15px; }
+.as-op-sect > .form-grid { margin-top: 4px; }

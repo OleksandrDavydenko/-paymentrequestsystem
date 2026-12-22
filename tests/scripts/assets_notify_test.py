@@ -83,6 +83,18 @@ check("moved to another employee -> letter to the new holder", [x[0] for x in ma
       and "переміщення" in mails[0][2])
 c.post("/assets/op/move", data={"ids": l1, "department": dep, "employee": "EMP-OLENA", "on": today.isoformat()})
 check("same holder again -> no letter", not flush())
+# людина є лише в 1С, ролі в PayDesk немає: «Мої активи» (кнопка з листа) відкриваються, решта — ні
+login("o.bondar@ftpua.com")
+html = c.get("/assets/mine").get_data(as_text=True)
+check("1C employee without a role: «Мої активи» open", c.get("/assets/mine").status_code == 200
+      and f"МА-{l1:06d}" in html)
+r = c.get("/requests")
+check("…but nothing else, and «Немає доступу» links to «Мої активи»", r.status_code == 403
+      and "/assets/mine" in r.get_data(as_text=True) and c.get("/assets").status_code == 403)
+login("nobody@ftpua.com")
+check("not a 1C employee and no role -> no access", c.get("/assets/mine").status_code == 403
+      and "/assets/mine" not in c.get("/requests").get_data(as_text=True))
+login("it@ftpua.com")
 c.post("/assets/op/move", data={"ids": l2, "department": dep, "employee": "", "on": today.isoformat()})
 check("moved to a department only -> no letter", not flush())
 

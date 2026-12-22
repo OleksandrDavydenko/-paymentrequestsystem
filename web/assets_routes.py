@@ -622,9 +622,9 @@ def note(asset_id, *, context):
 
 # ---------------------------------------------------------------- дії з активами (одна одиниця або вибрані)
 
-OP_DONE = {"move": "Переміщено", "place": "Змінено", "revalue": "Переоцінено", "writeoff": "Списано",
+OP_DONE = {"move": "Переміщено", "revalue": "Переоцінено", "writeoff": "Списано",
            "delete": "Видалено"}
-KEEP = "__keep__"  # «не змінювати» у дії «Змінити місце чи стан»
+KEEP = "__keep__"  # «не змінювати» у дії «Перемістити»
 
 
 def _selected():
@@ -640,6 +640,8 @@ def _selected():
 def operation(op, *, context):
     """Перемістити / переоцінити / списати (відповідальний, адміністратор) або видалити (адміністратор) — одну
     одиницю з її картки чи кілька вибраних у реєстрі."""
+    if op == "place":  # колишня окрема дія «Змінити місце чи стан» — тепер частина «Перемістити»
+        op = "move"
     if op not in assets.OPS:
         abort(404)
     rows = _selected()
@@ -661,15 +663,9 @@ def operation(op, *, context):
         if on is None:
             errors["on"] = "Вкажіть дату (не пізніше сьогодні)"
         if op == "move":
-            # відділ і працівник та / або інша стаття (інший відповідальний); «не змінювати» — KEEP
+            # Одна форма, три блоки, у кожному — «не змінювати» (KEEP): кому закріплено (відділ, працівник), місце й стан
+            # (локація, кабінет, стан), стаття (інший відповідальний). Змінюється лише вибране.
             keep_place = f.get("department", KEEP) == KEEP
-            new_code = None
-            if f.get("expense_code", KEEP) != KEEP:
-                new_code = f.get("expense_code") if f.get("expense_code") in assets.items() else None
-                if not new_code:
-                    errors["expense_code"] = "Виберіть статтю зі списку"
-                elif all(a["expense_code"] == new_code for a in rows):
-                    new_code = None  # та сама стаття — нічого передавати
             if not keep_place:
                 dept, reserve, place_error = _place(f.get("department"))
                 emp = None if reserve else _employee(f.get("employee"))
@@ -677,20 +673,6 @@ def operation(op, *, context):
                     errors["department"] = "Виберіть відділ або «У резерв»"
             elif f.get("employee"):
                 errors["department"] = "Щоб закріпити за працівником, виберіть і відділ"
-            elif not new_code and not errors.get("expense_code"):
-                errors["department"] = "Виберіть новий відділ або іншу статтю"
-            if not errors:
-                if not keep_place:
-                    assets.move(rows, dept, emp, g.user, on, comment)
-                if new_code:
-                    assets.change_item(rows, new_code, g.user, on, comment)
-                    flash(f"Передано статті {assets.item_label(new_code)}: "
-                          + ", ".join(assets.inv_label(a["id"]) for a in rows[:20])
-                          + (f" і ще {len(rows) - 20}" if len(rows) > 20 else ""), "success")
-                    if keep_place:
-                        visible = [a for a in rows if _visible(assets.get(a["id"]))]
-                        return redirect(back if len(rows) == 1 and visible else url_for("assets.index", tab="register"))
-        elif op == "place":
             values = {}
             for key, field, items in (("location", "p-loc", asset_dicts.locations()),
                                       ("condition", "p-cond", asset_dicts.conditions())):
@@ -701,10 +683,28 @@ def operation(op, *, context):
                         errors[field] = "Виберіть зі списку"
             if f.get("room-set"):
                 values["room"] = " ".join((f.get("p-room") or "").split())[:assets.ROOM_MAX] or None
-            if not values and not errors:
-                errors["p-loc"] = "Виберіть, що змінити: локацію, кабінет чи стан"
+            new_code = None
+            if f.get("expense_code", KEEP) != KEEP:
+                new_code = f.get("expense_code") if f.get("expense_code") in assets.items() else None
+                if not new_code:
+                    errors["expense_code"] = "Виберіть статтю зі списку"
+                elif all(a["expense_code"] == new_code for a in rows):
+                    new_code = None  # та сама стаття — нічого передавати
+            if keep_place and not values and not new_code and not errors:
+                errors["department"] = "Виберіть, що змінити: відділ, місце, стан чи статтю"
             if not errors:
-                assets.set_props(rows, values, g.user, on, comment)
+                if not keep_place:
+                    assets.move(rows, dept, emp, g.user, on, comment)
+                if values:
+                    assets.set_props([assets.get(a["id"]) for a in rows], values, g.user, on, comment)
+                if new_code:
+                    assets.change_item([assets.get(a["id"]) for a in rows], new_code, g.user, on, comment)
+                    flash(f"Передано статті {assets.item_label(new_code)}: "
+                          + ", ".join(assets.inv_label(a["id"]) for a in rows[:20])
+                          + (f" і ще {len(rows) - 20}" if len(rows) > 20 else ""), "success")
+                    if keep_place and not values:
+                        visible = [a for a in rows if _visible(assets.get(a["id"]))]
+                        return redirect(back if len(rows) == 1 and visible else url_for("assets.index", tab="register"))
         elif op == "revalue":
             value = assets.parse_money(f.get("value"))
             cur = f.get("currency") if f.get("currency") in assets.CURRENCIES else None
@@ -725,7 +725,8 @@ def operation(op, *, context):
             if not errors:
                 assets.delete(rows, g.user, comment)
         if not errors:
-            flash(f"{OP_DONE[op]}: " + ", ".join(assets.inv_label(a["id"]) for a in rows[:20])
+            done = "Збережено" if op == "move" and f.get("department", KEEP) == KEEP else OP_DONE[op]
+            flash(f"{done}: " + ", ".join(assets.inv_label(a["id"]) for a in rows[:20])
                   + (f" і ще {len(rows) - 20}" if len(rows) > 20 else ""), "success")
             gone = len(rows) == 1 and not _visible(assets.get(rows[0]["id"]))  # передали статтю, яку людина не веде
             return redirect(url_for("assets.index", tab="register") if op == "delete" or len(rows) > 1 or gone else back)
@@ -986,7 +987,7 @@ def inventory_card(inventory_id, *, context):
 
 @bp.route("/assets/mine")
 @login_required
-@requires()
+@requires(employee_ok=True)  # і без ролі в PayDesk — кожному співробітнику 1С (лист «за вами закріпили» веде сюди)
 def mine(*, context):
     """Що закріплено за працівником (співробітник 1С за поштою). Вмикається в «Налаштування → Активи»."""
     if not assets.mine_enabled():

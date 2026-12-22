@@ -158,7 +158,6 @@
     <span class="muted" id="as-bulk-count">Позначте активи, щоб діяти з кількома одразу</span>
     <button type="submit" class="btn btn-sm" formaction="{{ url_for('assets.labels') }}" formtarget="_blank" disabled>Друк QR</button>
     <button type="submit" class="btn btn-sm" formaction="{{ url_for('assets.operation', op='move') }}" disabled>Перемістити</button>
-    <button type="submit" class="btn btn-sm" formaction="{{ url_for('assets.operation', op='place') }}" disabled>Місце чи стан</button>
     <button type="submit" class="btn btn-sm" formaction="{{ url_for('assets.operation', op='revalue') }}" disabled>Переоцінити</button>
     <button type="submit" class="btn btn-sm" formaction="{{ url_for('assets.operation', op='writeoff') }}" disabled>Списати</button>
     {% if 'admin' in roles %}<button type="submit" class="btn btn-sm btn-danger" formaction="{{ url_for('assets.operation', op='delete') }}" disabled>Видалити</button>{% endif %}

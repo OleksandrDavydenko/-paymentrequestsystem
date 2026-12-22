@@ -49,7 +49,7 @@ EVENTS = {"received": "Надходження із заявки", "manual": "Д�
 MANUAL_MODES = {"responsible": "Відповідальні за статтями й адміністратор",
                 "admin": "Лише адміністратор",
                 "off": "Заборонено: активи потрапляють у реєстр лише із заявок"}
-OPS = {"move": "Перемістити", "place": "Змінити місце чи стан", "revalue": "Переоцінити", "writeoff": "Списати",
+OPS = {"move": "Перемістити", "revalue": "Переоцінити", "writeoff": "Списати",
        "delete": "Видалити"}
 MAX_LINES = 50          # рядків активів у заявці
 MAX_QTY = 500           # одиниць в одному рядку (кожна стає рядком реєстру)
@@ -844,7 +844,6 @@ def can_operate(asset, op, email, roles):
         return False
     if op == "delete":
         return enabled() and "admin" in roles and asset["status"] != "deleted"
-    # op == "place" (місце чи стан) — як переміщення
     return asset["status"] in ACTIVE and can_manage(asset["expense_code"], email, roles)
 
 

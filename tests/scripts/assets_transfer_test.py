@@ -55,7 +55,7 @@ check("move form: item field, keep by default, variants as one option", 'name="e
 
 # ---------- помилки
 html = post("/assets/op/move", {"ids": tv, "department": "__keep__", "expense_code": "__keep__", "on": today.isoformat()})
-check("nothing changed -> error", "Виберіть новий відділ або іншу статтю" in html and assets.get(tv)["expense_code"] == IT)
+check("nothing changed -> error", "Виберіть, що змінити" in html and assets.get(tv)["expense_code"] == IT)
 html = post("/assets/op/move", {"ids": tv, "department": "__keep__", "expense_code": OTHER, "on": today.isoformat()})
 check("not an assets item -> error", "Виберіть статтю зі списку" in html and assets.get(tv)["expense_code"] == IT)
 html = post("/assets/op/move", {"ids": tv, "department": "__keep__", "expense_code": "__keep__", "employee": "EMP-IP",
