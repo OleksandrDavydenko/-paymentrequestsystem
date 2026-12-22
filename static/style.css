@@ -2020,7 +2020,10 @@ html[data-theme="dark"][data-nav="side"] header nav { --nav-line: var(--line); }
 .lbl-row { flex-direction: row; }
 .lbl-col { flex-direction: column; }
 .lbl-qr { flex: none; }
-.lbl-qr svg { display: block; width: 100%; height: 100%; }
+.lbl-qr svg { display: block; width: 100%; height: 100%; shape-rendering: crispEdges; }
+.lbl { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.lbl-howto { flex-basis: 100%; font-size: 13px; }
+.lbl-howto ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; }
 .lbl-inv { font-weight: 700; white-space: nowrap; line-height: 1.1; letter-spacing: .02em; }
 .lbl-two .lbl-inv span { display: block; }
 @media print {

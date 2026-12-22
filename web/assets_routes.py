@@ -521,7 +521,9 @@ def scan(*, context):
     if kind == "search":
         flash(f"За кодом «{value}» кілька активів — виберіть потрібний", "info")
     elif value:
-        flash(f"За кодом «{value}» нічого не знайдено (шукали за МА-номером, старим інв. і серійним номером)", "error")
+        scanned = " ".join((request.args.get("c") or "").split())
+        flash(f"Старий інв. чи серійний номер «{value}» (з коду «{scanned[:120]}») не знайдено в реєстрі" if value != scanned
+              else f"За кодом «{value}» нічого не знайдено (шукали за МА-номером, старим інв. і серійним номером)", "error")
     return redirect(url_for("assets.index", tab="register", q=value or None))
 
 

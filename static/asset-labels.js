@@ -4,6 +4,9 @@
 (function () {
   const KEY = 'paydesk-asset-labels';
   const THERMAL = { '30x20': [30, 20], '40x30': [40, 30], '50x30': [50, 30], '58x40': [58, 40] };
+  // Термопринтери етикеток (Xprinter XP-H500E та подібні) — 203 dpi = 8 точок на мм: модуль QR — ціла кількість
+  // точок, інакше квадратики виходять різної ширини й код гірше читається
+  const THERMAL_DPMM = 8;
   // [колонок, рядків, ширина, висота, поле зверху, поле зліва, проміжок по горизонталі, по вертикалі]
   const SHEETS = { '3x8': [3, 8, 70, 37, 0.5, 0, 0, 0], '4x10': [4, 10, 52.5, 29.7, 0, 0, 0, 0],
                    '5x13': [5, 13, 38, 21.2, 10.7, 10, 0, 0] };
@@ -48,7 +51,7 @@
   // Одна наклейка w × h мм. Варіанти: QR зліва й номер одним рядком, QR зліва й номер у два рядки («МА-» / цифри),
   // QR зверху й номер під ним. Беремо той, де QR найбільший за читабельного шрифту (не менше fmin); за рівного —
   // номер одним рядком.
-  function label(node, w, h) {
+  function label(node, w, h, dpmm) {
     const el = node.cloneNode(true);
     const pad = Math.max(1, Math.min(w, h) * 0.06);
     const parts = [...el.querySelectorAll('.lbl-inv span')].map(x => x.textContent.trim());
@@ -64,6 +67,16 @@
     opts.push({ kind: 'col', qr: Math.min(w - 2 * pad, h - 3 * pad - 1.15 * fc), font: fc, rank: 1 });
     const best = opts.filter(o => o.qr > 0 && o.font > 0)
       .sort((a, b) => (Math.round(b.qr * 2) - Math.round(a.qr * 2)) || (a.rank - b.rank))[0] || opts[0];
+    const svg = el.querySelector('.lbl-qr svg');
+    const n = svg && svg.viewBox && svg.viewBox.baseVal ? svg.viewBox.baseVal.width : 0;  // модулів разом із полем
+    if (dpmm && n) {
+      const dots = Math.floor(best.qr * dpmm / n);
+      if (dots >= 2) {
+        best.qr = dots * n / dpmm;
+        if (best.kind === 'row') best.font = Math.min((w - best.qr - 3 * pad) / (one * k), h * 0.3);
+        if (best.kind === 'row two') best.font = Math.min((w - best.qr - 3 * pad) / (two * k), (h - 2 * pad) / 2.6);
+      }
+    }
     el.className = 'lbl ' + best.kind.split(' ').map(x => 'lbl-' + x).join(' ');
     Object.assign(el.style, { width: w + 'mm', height: h + 'mm', padding: pad + 'mm', gap: pad + 'mm' });
     Object.assign(el.querySelector('.lbl-qr').style, { width: Math.max(5, best.qr) + 'mm', height: Math.max(5, best.qr) + 'mm' });
@@ -81,8 +94,10 @@
       src.forEach(n => {
         const page = document.createElement('div');
         page.className = 'lbl-page lbl-page-thermal';
-        Object.assign(page.style, { width: st.tw + 'mm', height: st.th + 'mm' });
-        page.appendChild(label(n, st.tw, st.th));
+        // на частку міліметра нижча за папір — щоб округлення не дало порожньої етикетки після кожної
+        const ph = Math.max(5, st.th - 0.3);
+        Object.assign(page.style, { width: st.tw + 'mm', height: ph + 'mm' });
+        page.appendChild(label(n, st.tw, ph, THERMAL_DPMM));
         out.appendChild(page);
       });
     } else {

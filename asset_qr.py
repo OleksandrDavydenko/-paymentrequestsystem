@@ -60,8 +60,9 @@ def own_hosts(request_host=None):
 
 
 def resolve(text, rows, hosts=()):
-    """Відскановане -> ("card", id) | ("search", що шукати) | ("none", текст). rows — видимі людині активи,
-    hosts — хости нашого сайту (посилання /assets/<id> з чужого сайту — це не наш актив)."""
+    """Відскановане -> ("card", id) | ("search", що шукати) | ("none", що шукали). rows — видимі людині активи,
+    hosts — хости нашого сайту (посилання /assets/<id> з чужого сайту — це не наш актив). Не знайдено за посиланням
+    попередньої програми — «що шукали» = номер з посилання (його й підставляємо в пошук реєстру), а не вся адреса."""
     text = " ".join(str(text or "").split())[:TEXT_MAX]
     if not text:
         return "none", ""
@@ -74,7 +75,8 @@ def resolve(text, rows, hosts=()):
     if m:
         aid = int(m.group(1))
         return ("card", aid) if aid in ids else ("none", text)
-    for cand in _candidates(text):
+    cands = _candidates(text)
+    for cand in cands:
         key = cand.lower()
         for col in ("old_number", "serial_number"):
             found = [a for a in live if (a.get(col) or "").strip().lower() == key]
@@ -82,4 +84,4 @@ def resolve(text, rows, hosts=()):
                 return "card", found[0]["id"]
             if found:
                 return "search", cand
-    return "none", text
+    return "none", next((c for c in cands[1:] if re.search(r"\d", c)), text)
