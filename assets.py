@@ -119,11 +119,14 @@ def employee_of(email):
 
 
 def of_employee(email):
-    """Діючі активи, закріплені за працівником (за поштою -> співробітник 1С)."""
-    emp = employee_of(email)
-    if not emp or not emp.get("guid"):
-        return []
-    return [a for a in store().all(employee=emp["guid"]) if a["status"] in ACTIVE]
+    """Діючі активи, закріплені за працівником: за поштою — усі його картки співробітника 1С (людина може мати
+    кілька — різні організації, сумісництво, — і актив могли закріпити за будь-якою)."""
+    import employees
+    out = {}
+    for emp in employees.all_by_email(email):
+        if emp.get("guid"):
+            out.update({a["id"]: a for a in store().all(employee=emp["guid"]) if a["status"] in ACTIVE})
+    return [out[k] for k in sorted(out)]
 
 
 def applies(req):

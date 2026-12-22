@@ -112,6 +112,17 @@ mine = assets.of_employee("i.petrenko@ftpua.com")
 check("my assets: what is assigned to me (1C employee by e-mail)", len(mine) == 2
       and "Ноутбук Lenovo" in html and "Монітор Dell" in html and "it@ftpua.com" in html)
 check("user menu: «Мої активи» with a count", "Мої активи (2)" in page("/requests"))
+import employees  # дві картки співробітника з однією поштою (дві організації) — актив за будь-якою видно
+_items = employees._table.items
+_dup = [*_items(), {**employees.by_email("i.petrenko@ftpua.com"), "guid": "EMP-IP-2"}]
+employees._table.items = lambda: _dup
+extra = assets.add_manual("Монітор Dell", IT, 1, 9000, "UAH", dep, {"guid": "EMP-IP-2", "name": "Петренко Ірина"},
+                          {"email": "it@ftpua.com", "name": "It"}, today)
+check("my assets: all 1C cards with my e-mail", len(assets.of_employee("i.petrenko@ftpua.com")) == 3
+      and len(employees.all_by_email("I.Petrenko@ftpua.com")) == 2)
+assets.delete([assets.get(x) for x in extra], {"email": "adm@ftpua.com", "name": "Adm"})
+employees._table.items = _items
+flush()
 login("ini@ftpua.com")
 check("nothing assigned -> no menu item, page says so", "Мої активи" not in page("/requests")
       and "Вашої пошти немає в картці" in page("/assets/mine"))

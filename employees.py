@@ -80,6 +80,16 @@ def by_email(email):
     return _with_department(found) if found else None
 
 
+def all_by_email(email):
+    """Усі картки співробітника з цією поштою (у 1С людина може мати кілька: різні організації, сумісництво) —
+    працюючі першими. [] — немає в 1С."""
+    email = (email or "").strip().lower()
+    if not email:
+        return []
+    found = [e for e in _table.items() if e["email"] == email]
+    return [_with_department(e) for e in sorted(found, key=lambda e: e["deleted"])]
+
+
 def refresh():
     return _table.refresh()
 
