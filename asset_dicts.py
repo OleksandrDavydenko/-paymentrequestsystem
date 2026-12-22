@@ -11,6 +11,9 @@
     для перенесення з іншої програми.
   • asset_locations — локації (офіс, склад): [{id, name, archived}]. Кабінет — вільний текст у самому активі.
   • asset_conditions — стани: [{id, code, name, archived}] (1 — нове або майже нове, 2 — б/у, 3 — на утилізацію).
+  • asset_colours — кольори: [{id, name, archived}] — варіанти поля «Колір» (id COLOUR_FIELD, «для всіх типів»).
+    В активі зберігається назва кольору (як значення будь-якого списку); перейменування в довіднику змінює її в
+    активах (assets.rename_attr_value).
 
 Записи не видаляються, а архівуються: на них посилаються активи (за id), тож назву можна виправити, і вона
 зміниться скрізь. Архівні не пропонуються для вибору, але показуються в активах, що вже їх мають.
@@ -27,8 +30,10 @@ NAME_MAX = 100
 OPTION_MAX = 100
 VALUE_MAX = 300
 DEFAULT_CONDITIONS = settings_schema.ASSET_CONDITIONS_DEFAULT
+DEFAULT_FIELDS = settings_schema.ASSET_FIELDS_DEFAULT
 KEYS = {"fields": "asset_fields", "types": "asset_types", "locations": "asset_locations",
-        "conditions": "asset_conditions"}
+        "conditions": "asset_conditions", "colours": "asset_colours"}
+COLOUR_FIELD = "colour"  # поле «Колір»: варіанти — з довідника кольорів
 
 
 def new_id():
@@ -48,6 +53,10 @@ def fields():
     for f in _list("fields"):
         f["kind"] = f.get("kind") if f.get("kind") in KINDS else "text"
         f["options"] = [str(o) for o in f.get("options") or []]
+        f["common"] = bool(f.get("common"))
+        if f["id"] == COLOUR_FIELD:  # варіанти — діючі кольори довідника
+            f["kind"], f["dict"] = "list", "colours"
+            f["options"] = [c["name"] for c in active(colours())]
         out.append(f)
     return out
 
@@ -66,6 +75,10 @@ def locations():
 
 def conditions():
     return _list("conditions")
+
+
+def colours():
+    return _list("colours")
 
 
 def by_id(items):
@@ -133,12 +146,13 @@ def option_of(code, options):
 
 
 def type_fields(type_id):
-    """Поля типу в порядку довідника типу (архівні поля пропускаються)."""
-    t = by_id(types()).get(type_id)
-    if not t:
-        return []
-    fmap = by_id(fields())
-    return [fmap[f] for f in t["fields"] if f in fmap and not fmap[f].get("archived")]
+    """Поля типу в порядку довідника типу, потім поля «для всіх типів» (вони є й без типу); архівні пропускаються."""
+    t = by_id(types()).get(type_id) if type_id else None
+    all_fields = fields()
+    fmap = by_id(all_fields)
+    own = [fmap[f] for f in (t or {}).get("fields", []) if f in fmap and not fmap[f].get("archived")]
+    seen = {f["id"] for f in own}
+    return own + [f for f in all_fields if f["common"] and not f.get("archived") and f["id"] not in seen]
 
 
 def save(key, items, who):
@@ -152,10 +166,13 @@ def _dupe(items, name, own_id):
 
 # ---------------------------------------------------------------- перевірка й збереження з форм
 
-def save_field(field_id, name, kind, options, archived, who):
-    """Створити (field_id None) або змінити поле. Повертає (id, помилка)."""
+def save_field(field_id, name, kind, options, archived, who, common=False):
+    """Створити (field_id None) або змінити поле; common — «для всіх типів». Повертає (id, помилка)."""
     items = fields()
     name = _clean_name(name)
+    colour = field_id == COLOUR_FIELD
+    if colour:  # вид — список, варіанти — довідник кольорів
+        kind, options = "list", []
     kind = kind if kind in KINDS else None
     opts = []
     for o in options or []:
@@ -168,9 +185,10 @@ def save_field(field_id, name, kind, options, archived, who):
         return None, "Виберіть вид поля"
     if _dupe(items, name, field_id):
         return None, f"Поле «{name}» уже є"
-    if kind == "list" and not opts:
+    if kind == "list" and not opts and not colour:
         return None, "Для списку вкажіть хоча б один варіант (по одному в рядку)"
-    rec = {"name": name, "kind": kind, "options": opts if kind == "list" else [], "archived": bool(archived)}
+    rec = {"name": name, "kind": kind, "options": opts if kind == "list" else [], "archived": bool(archived),
+           "common": bool(common)}
     if field_id:
         cur = by_id(items).get(field_id)
         if not cur:
@@ -208,7 +226,7 @@ def save_type(type_id, name, expense_code, field_ids, archived, who):
 
 
 def save_simple(key, rows, who):
-    """Локації чи стани з таблиці на сторінці: rows — [{id або None, name, code, archived}] (порожні нові рядки
+    """Локації, стани чи кольори з таблиці на сторінці: rows — [{id або None, name, code, archived}] (порожні нові рядки
     пропускаються). Повертає помилку або None."""
     items = by_id(_list(key))
     out, seen = [], set()

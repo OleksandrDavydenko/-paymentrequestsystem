@@ -114,7 +114,8 @@ check("item guessed by the group name", asset_import.guess_item("Laptop", OPTS) 
 r0 = parsed["rows"][0]
 check("parse: values", r0["old_number"] == "3374054" and r0["price"] == Decimal("35000.00") and r0["purchased"] == date(2025, 9, 29)
       and r0["email"] == E1["email"] and r0["room"] == "108" and parsed["rows"][1]["serial"] == ""
-      and parsed["rows"][4]["room"] == "210/A" and parsed["rows"][4]["attrs"] == {"size": "402х670х450", "colour": "Grey", "payment": "Панько"})
+      and parsed["rows"][4]["room"] == "210/A" and parsed["rows"][4]["attrs"] == {"size": "402х670х450", "colour": "Сірий", "payment": "Панько"}
+      and asset_import.is_reserve({"loanee": "", "email": ""}) and not asset_import.is_reserve({"loanee": "", "email": "x@y"}))
 
 # ---------- доступ
 login("it@ftpua.com")
@@ -186,6 +187,8 @@ check("dictionaries created", set(T) >= {"Ноутбук", "Аксесуар", "
       and T["Тумби й стелажі"]["expense_code"] == FURN
       and set(T["Тумби й стелажі"]["fields"]) == {F["Розмір"]["id"], F["Колір"]["id"], F["Спосіб оплати"]["id"]}
       and T["Телефон"]["fields"] == [F["IMEI"]["id"], F["Спосіб оплати"]["id"]]
+      and F["Колір"]["id"] == "colour" and "Grey" not in F["Колір"]["options"] and F["Розмір"]["id"] == "size"
+      and "Grey" not in {x["name"] for x in asset_dicts.colours()}
       and F["Спосіб оплати"]["kind"] == "list" and set(F["Спосіб оплати"]["options"]) == {"Готівка", "Панько", "ФТП"}
       and {x["name"] for x in asset_dicts.locations()} == {"Head office", "Warehouse 3800"}
       and [x["code"] for x in asset_dicts.conditions()] == ["1", "2", "3"])

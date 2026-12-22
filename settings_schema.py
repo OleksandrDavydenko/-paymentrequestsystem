@@ -311,6 +311,15 @@ def _fmt_asset_dict(value):
     return asset_dicts.fmt(value)
 
 
+# Поля активу, що є з самого початку: «для всіх типів» (common) — показуються в кожного активу, навіть без типу.
+# Колір — вибір з довідника кольорів (asset_colours, «Активи → Довідники → Кольори»), розмір — текст («130*60*77.5»).
+ASSET_FIELDS_DEFAULT = [
+    {"id": "colour", "name": "Колір", "kind": "list", "common": True, "archived": False, "options": []},
+    {"id": "size", "name": "Розмір", "kind": "text", "common": True, "archived": False, "options": []},
+]
+ASSET_COLOURS_DEFAULT = [{"id": f"col{i}", "name": name, "archived": False} for i, name in enumerate(
+    ("Білий", "Чорний", "Сірий", "Коричневий", "Бежевий", "Синій", "Зелений", "Червоний", "Жовтий"), start=1)]
+
 # Стани активу за замовчуванням (asset_dicts.py) — як в обліку, що вели до PayDesk
 ASSET_CONDITIONS_DEFAULT = [
     {"id": "c1", "code": "1", "name": "Нове або майже нове", "archived": False},
@@ -451,9 +460,11 @@ _LIST = [
     Setting("asset_items", "Статті з активами й відповідальні", "assets", "json", {}, managed=True,
             fmt=_fmt_asset_items),
     # Довідники активів (asset_dicts.py): змінюють адміністратор і відповідальні на вкладці «Активи → Довідники»
-    Setting("asset_fields", "Активи: поля", "assets", "json", [], managed=True, fmt=_fmt_asset_dict),
+    Setting("asset_fields", "Активи: поля", "assets", "json", ASSET_FIELDS_DEFAULT, managed=True, fmt=_fmt_asset_dict),
     Setting("asset_types", "Активи: типи", "assets", "json", [], managed=True, fmt=_fmt_asset_dict),
     Setting("asset_locations", "Активи: локації", "assets", "json", [], managed=True, fmt=_fmt_asset_dict),
+    Setting("asset_colours", "Активи: кольори", "assets", "json", ASSET_COLOURS_DEFAULT, managed=True,
+            fmt=_fmt_asset_dict),
     Setting("asset_conditions", "Активи: стани", "assets", "json", ASSET_CONDITIONS_DEFAULT, managed=True,
             fmt=_fmt_asset_dict),
     # ---- Заявка

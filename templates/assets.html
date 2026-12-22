@@ -99,10 +99,10 @@
     <input type="hidden" name="tab" value="register">
     {% if flt.st != 'active' %}<input type="hidden" name="st" value="{{ flt.st }}">{% endif %}
     <input type="search" name="q" value="{{ flt.q }}" placeholder="Назва, працівник, МА-…, серійний, старий номер" aria-label="Пошук">
-    {% if item_codes | length > 1 %}
+    {% if item_opts | length > 1 %}
     <select name="code" aria-label="Стаття" class="{{ 'is-active' if flt.code }}" onchange="this.form.submit()">
       <option value="">Усі статті</option>
-      {% for c in item_codes %}<option value="{{ c }}" {{ 'selected' if flt.code == c }}>{{ c }} — {{ item_name(c) }}</option>{% endfor %}
+      {% for o in item_opts %}<option value="{{ o.value }}" {{ 'selected' if flt.code in o.codes }}>{{ o.label }}</option>{% endfor %}
     </select>
     {% endif %}
     <select name="dep" aria-label="Відділ" class="{{ 'is-active' if flt.dep }}" onchange="this.form.submit()">

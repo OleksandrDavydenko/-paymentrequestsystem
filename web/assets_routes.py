@@ -96,12 +96,14 @@ def _filters(rows, args):
     code, dept, cat, q = args.get("code") or "", args.get("dep") or "", args.get("cat") or "", (args.get("q") or "").strip()
     typ, loc, cond = args.get("type") or "", args.get("loc") or "", args.get("cond") or ""
     st = args.get("st") if args.get("st") in STATES and (args.get("st") != "deleted" or "admin" in g.roles) else "active"
+    # стаття — разом з її варіантами (з розподілом, пряма, позапланова): у фільтрі це один пункт
+    group = set((asset_dicts.option_of(code, asset_dicts.item_options(assets.items())) or {}).get("codes") or [code])
     out = []
     for a in rows:
         a["category_now"] = assets.category_of(a)
         if (st == "active" and a["status"] not in assets.ACTIVE) or (st != "active" and a["status"] != st):
             continue
-        if code and a["expense_code"] != code:
+        if code and a["expense_code"] not in group:
             continue
         if dept and (a.get("department") or "") != dept:
             continue
@@ -126,6 +128,7 @@ def _dicts():
         opt = asset_dicts.option_of(code, options)
         return opt["codes"] if opt else ([code] if code else [])
     return {"types": types, "fields": fields, "locations": locations, "conditions": conditions,
+            "colours": asset_dicts.colours(),
             "item_options": options, "item_label": lambda c: (asset_dicts.option_of(c, options) or {}).get("label"),
             "type_map": asset_dicts.by_id(types), "field_map": asset_dicts.by_id(fields),
             "location_map": asset_dicts.by_id(locations), "condition_map": asset_dicts.by_id(conditions),
@@ -215,7 +218,7 @@ def index(*, context):
             "admin" in g.roles and a["status"] != "deleted")
     return render_template(
         "assets.html", tab=tab, TABS=TABS, STATES=STATES, expected=expected, rows=rows, flt=flt,
-        item_codes=my_codes,
+        item_opts=asset_dicts.item_options(my_codes),
         dept_options=sorted({a.get("department") for a in everything if a.get("department")},
                             key=lambda c: departments.get_name(c).lower()),
         can_manage=lambda code: assets.can_manage(code, g.user["email"], g.roles),
@@ -239,8 +242,10 @@ def _dict_usage(rows):
         for kind, key in (("type", "asset_type"), ("location", "location"), ("condition", "condition")):
             if a.get(key):
                 out[(kind, a[key])] = out.get((kind, a[key]), 0) + 1
-        for fid in assets.attrs_of(a):
+        for fid, value in assets.attrs_of(a).items():
             out[("field", fid)] = out.get(("field", fid), 0) + 1
+            if fid == asset_dicts.COLOUR_FIELD:  # колір зберігається назвою
+                out[("colour", value.lower())] = out.get(("colour", value.lower()), 0) + 1
     return out
 
 
@@ -458,6 +463,7 @@ def new(*, context):
         flash("Перевірте виділені поля", "error")
     return render_template(
         "asset_new.html", user_name=g.user["name"], f=f, errors=errors, codes=codes, item_name=_item_name,
+        item_opts=asset_dicts.item_options(codes),
         departments=departments.get_departments(), emp_data=_employee_data(), RESERVE=RESERVE,
         emp_name=(_employee(f.get("employee")) or {}).get("name") or "", CURRENCIES=assets.CURRENCIES,
         default_currency=assets.currency(), today=clock.today(), threshold_text=assets.threshold_text(),
@@ -775,7 +781,7 @@ def dict_field(field_id, *, context):
     if request.method == "POST":
         options = [o for o in (f.get("options") or "").splitlines()]
         _, error = asset_dicts.save_field(None if rec is None else field_id, f.get("name"), f.get("kind"), options,
-                                          f.get("archived"), g.user["email"])
+                                          f.get("archived"), g.user["email"], common=f.get("common"))
         if not error:
             flash("Поле збережено", "success")
             return _back_dicts("#dict-fields")
@@ -788,16 +794,25 @@ def dict_field(field_id, *, context):
 @login_required
 @requires_section("assets")
 def dict_simple(key, *, context):
-    """Локації чи стани — таблицею: змінити назви, додати нові, перенести в архів."""
-    if key not in ("locations", "conditions"):
+    """Локації, стани чи кольори — таблицею: змінити назви, додати нові, перенести в архів. Перейменований колір
+    змінюється й в активах, що його мають."""
+    if key not in ("locations", "conditions", "colours"):
         abort(404)
     _dicts_editor()
     f = request.form
+    before = {x["id"]: x["name"] for x in asset_dicts.colours()} if key == "colours" else {}
     rows = [{"id": rid, "name": name, "code": code, "archived": f.get(f"archived-{rid}") if rid else None}
             for rid, name, code in zip(f.getlist("id"), f.getlist("name"),
                                        f.getlist("code") if key == "conditions" else [""] * len(f.getlist("id")))]
     error = asset_dicts.save_simple(key, rows, g.user["email"])
-    flash(error or ("Локації збережено" if key == "locations" else "Стани збережено"), "error" if error else "success")
+    done = {"locations": "Локації збережено", "conditions": "Стани збережено", "colours": "Кольори збережено"}[key]
+    if not error and key == "colours":
+        renamed = assets.rename_attr_value(asset_dicts.COLOUR_FIELD, {before[x["id"]]: x["name"] for x in
+                                                                      asset_dicts.colours() if x["id"] in before},
+                                           g.user)
+        if renamed:
+            done += f"; назву змінено в активах: {renamed}"
+    flash(error or done, "error" if error else "success")
     return _back_dicts(f"#dict-{key}")
 
 

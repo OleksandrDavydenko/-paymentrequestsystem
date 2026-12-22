@@ -50,27 +50,33 @@ html = page("/assets?tab=dicts")
 check("responsible: can edit", "+ Новий тип" in html and "+ Нове поле" in html and status("/assets/dicts/type/new") == 200)
 
 # ---------- поля
-html = post("/assets/dicts/field/new", {"name": "Колір", "kind": "list", "options": ""})
-check("list without options is refused", "хоча б один варіант" in html and not asset_dicts.fields())
-post("/assets/dicts/field/new", {"name": "Колір", "kind": "list", "options": "Grey\nWhite\n grey \n\nBlack"})
+check("default fields for all types: colour (list) and size (text)",
+      [(f["id"], f["name"], f["kind"], f["common"]) for f in asset_dicts.fields()]
+      == [("colour", "Колір", "list", True), ("size", "Розмір", "text", True)]
+      and "Сірий" in asset_dicts.fields()[0]["options"])
+html = post("/assets/dicts/field/new", {"name": "Матеріал", "kind": "list", "options": ""})
+check("list without options is refused", "хоча б один варіант" in html and len(asset_dicts.fields()) == 2)
+html = post("/assets/dicts/field/new", {"name": "колір", "kind": "text"})
+check("default colour cannot be duplicated", "уже є" in html)
+post("/assets/dicts/field/new", {"name": "Матеріал", "kind": "list", "options": "Grey\nWhite\n grey \n\nBlack"})
 post("/assets/dicts/field/new", {"name": "IMEI", "kind": "text"})
 post("/assets/dicts/field/new", {"name": "Гарантія до", "kind": "date"})
 html = post("/assets/dicts/field/new", {"name": "imei", "kind": "text"})
 check("duplicate field name is refused", "уже є" in html)
 F = {f["name"]: f for f in asset_dicts.fields()}
-check("fields saved, list options cleaned", set(F) == {"Колір", "IMEI", "Гарантія до"}
-      and F["Колір"]["options"] == ["Grey", "White", "Black"] and F["IMEI"]["kind"] == "text")
+check("fields saved, list options cleaned", set(F) == {"Колір", "Розмір", "Матеріал", "IMEI", "Гарантія до"}
+      and F["Матеріал"]["options"] == ["Grey", "White", "Black"] and not F["Матеріал"]["common"] and F["IMEI"]["kind"] == "text")
 
 # ---------- типи
 post("/assets/dicts/type/new", {"name": "Ноутбук", "expense_code": IT, "fields": [F["IMEI"]["id"], F["Гарантія до"]["id"]]})
-post("/assets/dicts/type/new", {"name": "Стіл", "expense_code": FURN, "fields": [F["Колір"]["id"]]})
+post("/assets/dicts/type/new", {"name": "Стіл", "expense_code": FURN, "fields": [F["Матеріал"]["id"]]})
 html = post("/assets/dicts/type/new", {"name": "ноутбук", "expense_code": IT})
 check("duplicate type name is refused", "уже є" in html)
 html = post("/assets/dicts/type/new", {"name": "Принтер", "expense_code": "NOPE"})
 check("type item must be an assets item", "лише зі статей з активами" in html)
 T = {t["name"]: t for t in asset_dicts.types()}
 check("types with own fields and default item", set(T) == {"Ноутбук", "Стіл"} and T["Ноутбук"]["expense_code"] == IT
-      and T["Ноутбук"]["fields"] == [F["IMEI"]["id"], F["Гарантія до"]["id"]] and T["Стіл"]["fields"] == [F["Колір"]["id"]])
+      and T["Ноутбук"]["fields"] == [F["IMEI"]["id"], F["Гарантія до"]["id"]] and T["Стіл"]["fields"] == [F["Матеріал"]["id"]])
 html = page("/assets?tab=dicts")
 check("dictionaries page lists types and fields", "Ноутбук" in html and "IMEI, Гарантія до" in html and "Grey, White, Black" in html)
 
@@ -87,6 +93,14 @@ from web.assets_routes import _type_for_code
 check("type guessed for any variant of its item", _type_for_code("05.012") == asset_dicts.find(asset_dicts.types(), "Принтер")["id"]
       and _type_for_code("05.002") == _type_for_code("05.012") and _type_for_code(IT) == T["Ноутбук"]["id"])
 check("dictionaries page: the item group label", "з розподілом 05.002 · пряма 05.012" in page("/assets?tab=dicts"))
+html = page("/assets/new")
+check("manual form: one option for the item variants", html.count('value="05.002"') == 1 and 'value="05.012"' not in html
+      and "з розподілом 05.002 · пряма 05.012" in html)
+post("/assets/new", {"name": "Принтер Canon", "expense_code": "05.012", "qty": "1", "price": "9000", "currency": "UAH",
+                     "department": dep, "received_on": today.isoformat()})
+html = page("/assets?tab=register&code=05.002")
+check("register filter: the item with its variants", "Принтер Canon" in html[html.find("<tbody"):]
+      and html.count("з розподілом 05.002 · пряма 05.012") >= 1)
 
 # ---------- локації й стани
 post("/assets/dicts/locations", {"id": ["", "", ""], "name": ["Head office", "Warehouse 3800", ""]})
@@ -115,7 +129,7 @@ html = post("/assets/new", {"name": "HP 250R G9", "expense_code": IT, "qty": "2"
                             "department": dep, "received_on": today.isoformat(), "p-type": T["Ноутбук"]["id"],
                             "p-loc": HO, "p-room": "108", "p-cond": cond["1"], "p-serial": "CND5390ZF5",
                             "p-old": "3374054", f"attr-{F['IMEI']['id']}": "35 716782 530903 8",
-                            f"attr-{F['Гарантія до']['id']}": "2027-09-29", f"attr-{F['Колір']['id']}": "Grey"})
+                            f"attr-{F['Гарантія до']['id']}": "2027-09-29", f"attr-{F['Матеріал']['id']}": "Grey"})
 lap = [a for a in assets.list_assets() if a["name"] == "HP 250R G9"]
 check("added with properties; field of another type ignored", len(lap) == 2 and all(
     a["asset_type"] == T["Ноутбук"]["id"] and a["location"] == HO and a["room"] == "108" and a["condition"] == cond["1"]
@@ -123,7 +137,7 @@ check("added with properties; field of another type ignored", len(lap) == 2 and 
     and assets.attrs_of(a) == {F["IMEI"]["id"]: "35 716782 530903 8", F["Гарантія до"]["id"]: "2027-09-29"} for a in lap))
 html = post("/assets/new", {"name": "Стіл", "expense_code": FURN, "qty": "1", "price": "9000", "currency": "UAH",
                             "department": dep, "received_on": today.isoformat(), "p-type": T["Стіл"]["id"],
-                            f"attr-{F['Колір']['id']}": "Purple"})
+                            f"attr-{F['Матеріал']['id']}": "Purple"})
 check("list value outside the options is refused", "виберіть зі списку" in html
       and not any(a["name"] == "Стіл" for a in assets.list_assets()))
 html = post("/assets/new", {"name": "Стіл", "expense_code": FURN, "qty": "1", "price": "9000", "currency": "UAH",
@@ -132,9 +146,9 @@ html = post("/assets/new", {"name": "Стіл", "expense_code": FURN, "qty": "1"
 check("archived location is not offered", "Виберіть локацію зі списку" in html)
 post("/assets/new", {"name": "Стіл", "expense_code": FURN, "qty": "1", "price": "9000", "currency": "UAH",
                      "department": dep, "received_on": today.isoformat(), "p-type": T["Стіл"]["id"],
-                     "p-cond": cond["2"], f"attr-{F['Колір']['id']}": "white"})
+                     "p-cond": cond["2"], f"attr-{F['Матеріал']['id']}": "white"})
 table = next(a for a in assets.list_assets() if a["name"] == "Стіл")
-check("list value matched case-insensitively", assets.attrs_of(table) == {F["Колір"]["id"]: "White"})
+check("list value matched case-insensitively", assets.attrs_of(table) == {F["Матеріал"]["id"]: "White"})
 
 # ---------- картка: властивості й історія
 a0 = lap[0]
@@ -156,6 +170,44 @@ post(f"/assets/{a0['id']}/props", {"p-type": T["Ноутбук"]["id"], "p-loc":
                                    f"attr-{F['IMEI']['id']}": "35 716782 530903 8"})
 check("nothing changed — no history entry", len(assets.events_of(a0["id"])) == n)
 check("card history shows the change", "Властивості змінено" in page(f"/assets/{a0['id']}"))
+html = page(f"/assets/{a0['id']}")
+check("card: colour and size are offered for every asset", 'name="attr-colour"' in html and 'data-common="1"' in html
+      and 'name="attr-size"' in html)
+post(f"/assets/{a0['id']}/props", {"p-type": T["Ноутбук"]["id"], "p-loc": HO, "p-room": "104", "p-cond": cond["2"],
+                                   "p-serial": "CND5390ZF5", "p-old": "3374054",
+                                   f"attr-{F['IMEI']['id']}": "35 716782 530903 8", "attr-colour": "сірий",
+                                   "attr-size": "36*24*2"})
+a0 = assets.get(a0["id"])
+check("common fields saved for a type without them", assets.attrs_of(a0).get("colour") == "Сірий"
+      and assets.attrs_of(a0).get("size") == "36*24*2" and "Колір: — → Сірий" in assets.events_of(a0["id"])[-1]["comment"])
+post("/assets/new", {"name": "Тумба", "expense_code": FURN, "qty": "1", "price": "9000", "currency": "UAH",
+                     "department": dep, "received_on": today.isoformat(), "attr-colour": "Білий"})
+check("no type: common colour still saved", assets.attrs_of(next(a for a in assets.list_assets() if a["name"] == "Тумба"))
+      == {"colour": "Білий"})
+
+# ---------- довідник кольорів: варіанти поля «Колір»
+C = {x["name"]: x for x in asset_dicts.colours()}
+check("default colours", len(C) == 9 and {"Білий", "Чорний", "Сірий"} <= set(C)
+      and asset_dicts.by_id(asset_dicts.fields())["colour"]["options"] == [x["name"] for x in asset_dicts.colours()])
+html = page("/assets?tab=dicts")
+check("dictionaries page: colours block", 'id="dict-colours"' in html and "+ Додати колір" in html
+      and "довідник «Кольори»" in html)
+html = post("/assets/dicts/colours", {"id": [C["Сірий"]["id"], ""], "name": ["Сірий", "сірий"]})
+check("duplicate colour is refused", "повторюється" in html)
+post("/assets/dicts/colours", {"id": [C["Сірий"]["id"], C["Білий"]["id"], ""], "name": ["Графітовий", "Білий", "Бірюзовий"],
+                               f"archived-{C['Білий']['id']}": "1"})
+opts = asset_dicts.by_id(asset_dicts.fields())["colour"]["options"]
+a0 = assets.get(a0["id"])
+tumba = next(a for a in assets.list_assets() if a["name"] == "Тумба")
+check("colour renamed in the assets, added, archived", "Бірюзовий" in opts and "Графітовий" in opts and "Білий" not in opts
+      and assets.attrs_of(a0)["colour"] == "Графітовий" and "Колір: Сірий → Графітовий" in assets.events_of(a0["id"])[-1]["comment"]
+      and assets.attrs_of(tumba)["colour"] == "Білий" and len(asset_dicts.colours()) == 10)
+html = page(f"/assets/{tumba['id']}")
+check("archived colour stays selected in the card", '<option value="Білий" selected>Білий</option>' in html)
+html = page("/assets/dicts/field/colour")
+check("colour field: options come from the dictionary", 'name="options"' not in html and "#dict-colours" in html)
+post("/assets/dicts/field/colour", {"name": "Колір", "kind": "text", "common": "1"})
+check("colour field stays a list", asset_dicts.by_id(asset_dicts.fields())["colour"]["kind"] == "list")
 login("cfo@ftpua.com")
 check("cfo cannot change properties", c.post(f"/assets/{a0['id']}/props", data={"p-room": "1"}).status_code == 403)
 login("it@ftpua.com")

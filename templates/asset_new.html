@@ -14,8 +14,9 @@
       {% if errors.name %}<span class="err">{{ errors.name }}</span>{% endif %}</div>
     <div class="field full"><label for="as-code" class="req">Стаття</label>
       <select id="as-code" name="expense_code" class="{{ 'invalid' if errors.expense_code }}">
-        {% if codes | length > 1 %}<option value="">—</option>{% endif %}
-        {% for c in codes %}<option value="{{ c }}" {{ 'selected' if f.expense_code == c }}>{{ c }} — {{ item_name(c) }}</option>{% endfor %}
+        {% if item_opts | length > 1 %}<option value="">—</option>{% endif %}
+        {# варіанти однієї статті (з розподілом, пряма, позапланова) — одним пунктом; в актив іде стаття з розподілом #}
+        {% for o in item_opts %}<option value="{{ o.value }}" {{ 'selected' if f.expense_code in o.codes }}>{{ o.label }}</option>{% endfor %}
       </select>
       {% if errors.expense_code %}<span class="err">{{ errors.expense_code }}</span>{% endif %}</div>
     <div class="field"><label for="as-qty" class="req">Кількість</label>

@@ -24,7 +24,7 @@
   <ul class="muted as-import-rules">
     <li>Кожна одиниця отримає власний МА-номер; ID з файлу стане «Старим інв. номером» — за ним працює пошук.</li>
     <li>Працівника шукаємо в 1С за поштою (Loanee email), а без пошти — за ім'ям і прізвищем; відділ — з його картки;
-      «Reserve» — у резерв.</li>
+      «Reserve» і рядки без відповідального — у резерв.</li>
     <li>Пороги МШП / ОЗ не застосовуються, листи працівникам не надсилаються. Амортизація не переноситься.</li>
   </ul>
 
@@ -35,7 +35,7 @@
 
   <div class="as-import-stats">
     <div><strong>{{ info.employees_found }}</strong><span>од. закріплено за працівниками з 1С{% if info.by_name_total %} (за ім'ям — {{ info.by_name_total }}){% endif %}{% if info.dismissed %}; звільнених: {{ info.dismissed }}{% endif %}</span></div>
-    <div><strong>{{ info.reserve }}</strong><span>у резерв (Reserve)</span></div>
+    <div><strong>{{ info.reserve }}</strong><span>у резерв (Reserve або без відповідального)</span></div>
     <div class="{{ 'is-warn' if info.missing_total }}"><strong>{{ info.missing_total }}</strong><span>відповідальних немає в 1С — ім'я лишиться текстом</span></div>
     <div><strong>{{ info.no_price }}</strong><span>без ціни закупівлі (категорія «—»)</span></div>
     <div><strong>{{ info.dup_rows }}</strong><span>одиниць зі спільним ID ({{ info.dup_ids }} ID) — розбиті групи, це нормально</span></div>

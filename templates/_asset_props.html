@@ -1,7 +1,7 @@
 {# Властивості активу (asset_dicts.py): тип, стан, локація, кабінет, номери й поля вибраного типу.
    Імпорт: {% import "_asset_props.html" as ap with context %}; потрібні d (довідники, assets_routes._dicts),
    rooms (підказки кабінетів), pv — значення {asset_type, location, room, condition, serial_number, old_number, attrs},
-   errors. Поля типу показує static/asset-props.js (дані — #as-type-fields). #}
+   errors. Поля типу показує static/asset-props.js (дані — #as-type-fields); поля «для всіх типів» видно завжди. #}
 {% macro opts(items, current, cond=False) -%}
   {% for x in items if not x.archived or x.id == current %}<option value="{{ x.id }}" {{ 'selected' if x.id == current }}>{{ cond_label(x) if cond else x.name }}{{ ' (архів)' if x.archived }}</option>{% endfor %}
 {%- endmacro %}
@@ -30,7 +30,7 @@
          placeholder="номер у попередній програмі обліку"></div>
 {% endif %}
 {% for fl in d.fields if not fl.archived or attrs.get(fl.id) %}{% set val = attrs.get(fl.id) or '' %}{% set key = 'attr-' ~ fl.id %}
-<div class="field as-attr" data-field="{{ fl.id }}"><label for="{{ key }}">{{ fl.name }}</label>
+<div class="field as-attr" data-field="{{ fl.id }}"{% if fl.common %} data-common="1"{% endif %}><label for="{{ key }}">{{ fl.name }}</label>
   {% if fl.kind == 'list' %}
   <select id="{{ key }}" name="{{ key }}" class="{{ 'invalid' if errors and errors[key] }}"><option value="">—</option>
     {% for o in fl.options %}<option value="{{ o }}" {{ 'selected' if o == val }}>{{ o }}</option>{% endfor %}

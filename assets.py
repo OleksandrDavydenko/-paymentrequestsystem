@@ -995,6 +995,26 @@ def set_props(assets_, values, user, on=None, comment=""):
     return len(changes)
 
 
+def rename_attr_value(field_id, renames, user):
+    """Перейменування варіанта в довіднику (кольори): {стара назва: нова} — в активах, що мають стару, значення поля
+    змінюється, у кожного — подія «Властивості змінено». Повертає кількість змінених активів."""
+    renames = {old.lower(): new for old, new in renames.items() if old and new and old != new}
+    if not renames:
+        return 0
+    changes = []
+    for a in store().all():
+        attrs = attrs_of(a)
+        old = attrs.get(field_id)
+        if a["status"] == "deleted" or not old or old.lower() not in renames:
+            continue
+        fields, text = props_diff(a, {"attrs": {**attrs, field_id: renames[old.lower()]}})
+        if fields:
+            changes.append((a["id"], fields, _event("props", user, comment=_join(text, "перейменовано в довіднику"))))
+    if changes:
+        store().update(changes)
+    return len(changes)
+
+
 def set_note(asset, text, user):
     """Змінити примітку активу; нова примітка — у подію історії. Повертає False, якщо нічого не змінилося."""
     text = (text or "").strip()[:NOTE_MAX]

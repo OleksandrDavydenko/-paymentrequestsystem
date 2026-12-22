@@ -1,4 +1,4 @@
-{# Вкладка «Активи → Довідники» (asset_dicts.py): типи (зі своїми полями й статтею), поля, локації, стани.
+{# Вкладка «Активи → Довідники» (asset_dicts.py): типи (зі своїми полями й статтею), поля, локації, стани, кольори.
    Змінюють адміністратор і відповідальні за статтями (can_dicts), решта бачить. dict_usage — скільки активів на запис. #}
 <div class="card assets-page as-dicts">
   <div class="toolbar">
@@ -42,8 +42,8 @@
       <tr class="{{ 'as-archived' if fl.archived }}">
         <td data-label="Поле">{{ fl.name }}{% if fl.archived %} <span class="badge grey">архів</span>{% endif %}</td>
         <td data-label="Вид">{{ KINDS[fl.kind] }}</td>
-        <td data-label="Варіанти">{% if fl.kind == 'list' %}{{ fl.options[:8] | join(', ') }}{% if fl.options | length > 8 %} … ще {{ fl.options | length - 8 }}{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
-        <td data-label="У типах">{% for t in d.types if fl.id in t.fields %}{{ t.name }}{{ ', ' if not loop.last }}{% else %}—{% endfor %}</td>
+        <td data-label="Варіанти">{% if fl.dict == 'colours' %}<a href="#dict-colours">довідник «Кольори»</a>{% elif fl.kind == 'list' %}{{ fl.options[:8] | join(', ') }}{% if fl.options | length > 8 %} … ще {{ fl.options | length - 8 }}{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td data-label="У типах">{% if fl.common %}усі типи{% else %}{% for t in d.types if fl.id in t.fields %}{{ t.name }}{{ ', ' if not loop.last }}{% else %}—{% endfor %}{% endif %}</td>
         <td data-label="Заповнено" class="num">{{ dict_usage.get(('field', fl.id), 0) }}</td>
         {% if can_dicts %}<td><a href="{{ url_for('assets.dict_field', field_id=fl.id) }}" class="btn btn-sm">Змінити</a></td>{% endif %}
       </tr>
@@ -54,9 +54,10 @@
   {% else %}<p class="empty">Полів ще немає{% if can_dicts %} — наприклад, IMEI, колір, розмір, процесор{% endif %}.</p>{% endif %}
   {% if can_dicts %}<p><a href="{{ url_for('assets.dict_field', field_id='new') }}" class="btn btn-sm btn-primary">+ Нове поле</a></p>{% endif %}
 
-  {% for key, title, items in (('locations', 'Локації', d.locations), ('conditions', 'Стани', d.conditions)) %}
+  {% for key, title, items in (('locations', 'Локації', d.locations), ('conditions', 'Стани', d.conditions), ('colours', 'Кольори', d.colours)) %}
   <h2 id="dict-{{ key }}">{{ title }}</h2>
   {% if key == 'locations' %}<p class="muted as-hint">Офіси, склади, філії. Кабінет вказують в активі вільним текстом.</p>
+  {% elif key == 'colours' %}<p class="muted as-hint">Варіанти поля «Колір» — воно є в кожного активу. Перейменований колір зміниться й в активах.</p>
   {% else %}<p class="muted as-hint">Стан майна (не плутати зі станом у реєстрі — в експлуатації, у резерві, списано).</p>{% endif %}
   <form method="post" action="{{ url_for('assets.dict_simple', key=key) }}" class="as-dict-simple"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="table-wrap">
@@ -68,7 +69,7 @@
           <input type="hidden" name="id" value="{{ x.id }}">
           {% if key == 'conditions' %}<td data-label="Код">{% if can_dicts %}<input type="text" name="code" value="{{ x.code }}" maxlength="10" class="as-dict-code" aria-label="Код">{% else %}{{ x.code }}{% endif %}</td>{% endif %}
           <td data-label="Назва">{% if can_dicts %}<input type="text" name="name" value="{{ x.name }}" maxlength="100" aria-label="Назва">{% else %}{{ x.name }}{% endif %}</td>
-          <td data-label="Активів" class="num">{{ dict_usage.get((key[:-1], x.id), 0) }}</td>
+          <td data-label="Активів" class="num">{{ dict_usage.get(('colour', x.name | lower), 0) if key == 'colours' else dict_usage.get((key[:-1], x.id), 0) }}</td>
           <td data-label="В архіві">{% if can_dicts %}<input type="checkbox" name="archived-{{ x.id }}" value="1" {{ 'checked' if x.archived }} aria-label="В архіві">{% else %}{{ 'так' if x.archived else '' }}{% endif %}</td>
         </tr>
         {% endfor %}
@@ -79,11 +80,11 @@
     <template class="as-dict-tpl"><tr class="as-dict-new">
       <input type="hidden" name="id" value="">
       {% if key == 'conditions' %}<td data-label="Код"><input type="text" name="code" maxlength="10" class="as-dict-code" aria-label="Код"></td>{% endif %}
-      <td data-label="Назва"><input type="text" name="name" maxlength="100" placeholder="{{ 'Нова локація' if key == 'locations' else 'Новий стан' }}" aria-label="Назва"></td>
+      <td data-label="Назва"><input type="text" name="name" maxlength="100" placeholder="{{ {'locations': 'Нова локація', 'conditions': 'Новий стан', 'colours': 'Новий колір'}[key] }}" aria-label="Назва"></td>
       <td></td><td><button type="button" class="btn-link as-dict-del" title="Прибрати рядок">✕</button></td>
     </tr></template>
     <div class="as-dict-actions">
-      <button type="button" class="btn btn-sm as-dict-add">+ {{ 'Додати локацію' if key == 'locations' else 'Додати стан' }}</button>
+      <button type="button" class="btn btn-sm as-dict-add">+ {{ {'locations': 'Додати локацію', 'conditions': 'Додати стан', 'colours': 'Додати колір'}[key] }}</button>
       <button type="submit" class="btn btn-sm btn-primary">Зберегти {{ title | lower }}</button>
     </div>
     {% endif %}
@@ -92,7 +93,7 @@
 </div>
 {% if can_dicts %}
 <script>
-(function () {  // локації й стани: «+ Додати» — новий рядок (код стану — наступний за найбільшим); ✕ — прибрати незбережений
+(function () {  // локації, стани, кольори: «+ Додати» — новий рядок (код стану — наступний за найбільшим); ✕ — прибрати незбережений
   document.querySelectorAll('.as-dict-simple').forEach(form => {
     const body = form.querySelector('tbody'), tpl = form.querySelector('.as-dict-tpl');
     function add() {

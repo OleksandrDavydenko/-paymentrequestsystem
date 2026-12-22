@@ -1,5 +1,5 @@
-// Властивості активу (templates/_asset_props.html): показує лише поля вибраного типу (решта схована й не
-// надсилається), а у формі «Додати вручну» підставляє статтю типу, якщо її ще не вибрано.
+// Властивості активу (templates/_asset_props.html): показує поля вибраного типу й поля «для всіх типів»
+// (решта схована й не надсилається), а у формі «Додати вручну» підставляє статтю типу, якщо її ще не вибрано.
 // Дані — <script id="as-type-fields"> {id типу: {fields: [id поля], codes: [стаття типу та її варіанти]}}.
 (function () {
   const node = document.getElementById('as-type-fields');
@@ -13,7 +13,7 @@
     function apply(fromUser) {
       const t = map[sel.value] || { fields: [], codes: [] };
       form.querySelectorAll('.as-attr').forEach(el => {
-        const on = t.fields.includes(el.dataset.field);
+        const on = el.dataset.common === '1' || t.fields.includes(el.dataset.field);
         el.hidden = !on;
         el.querySelectorAll('input, select').forEach(i => { i.disabled = !on; });
       });

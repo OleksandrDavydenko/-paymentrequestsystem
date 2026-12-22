@@ -24,8 +24,8 @@
   {% if d.fields %}
   <div class="as-dict-fields">
     {% for fl in d.fields | sort(attribute='name') if not fl.archived or fl.id in v_fields %}
-    <label class="as-dict-field"><input type="checkbox" name="fields" value="{{ fl.id }}" {{ 'checked' if fl.id in v_fields }}>
-      <span>{{ fl.name }}</span> <span class="muted">{{ KINDS[fl.kind] }}{{ ' · архів' if fl.archived }}</span></label>
+    <label class="as-dict-field">{% if fl.common %}<input type="checkbox" checked disabled>{% if fl.id in v_fields %}<input type="hidden" name="fields" value="{{ fl.id }}">{% endif %}{% else %}<input type="checkbox" name="fields" value="{{ fl.id }}" {{ 'checked' if fl.id in v_fields }}>{% endif %}
+      <span>{{ fl.name }}</span> <span class="muted">{{ KINDS[fl.kind] }}{{ ' · для всіх типів' if fl.common }}{{ ' · архів' if fl.archived }}</span></label>
     {% endfor %}
   </div>
   {% else %}

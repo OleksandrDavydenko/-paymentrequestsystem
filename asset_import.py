@@ -8,10 +8,11 @@
   Serial Number (крім «0») → серійний номер; Ціна закупівлі → первісна вартість, грн; Оціночна вартість → поточна
   вартість, грн; Date of Purchase → дата надходження; Loanee / Loanee email → працівник 1С за поштою, а без пошти
   (чи з поштою, якої в 1С немає) — за ім'ям і прізвищем латиницею (транслітерація кирилиці з 1С, різні написання —
-  Yuliia / Yuliya, sch / shch — зводяться до одного; лише однозначний збіг); відділ — з його картки; «Reserve» — у
-  резерв; Department → відділ лише тоді, коли працівника в 1С не знайдено (за замовчуванням — відділ 1С, у якому
+  Yuliia / Yuliya, sch / shch — зводяться до одного; лише однозначний збіг); відділ — з його картки; «Reserve» і
+  рядки взагалі без відповідального — у резерв; Department → відділ лише тоді, коли працівника в 1С не знайдено (за замовчуванням — відділ 1С, у якому
   найчастіше знайдені працівники з тим самим Department); IMEI, Size, Accessory vendor, Colour, Спосіб оплати → поля
-  типу (довідник полів). Стаття типу за замовчуванням — з довідника типів, а для нового — за назвою групи статей
+  (довідник полів; Колір і Розмір — поля «для всіх типів», кольори перекладаються, Grey → Сірий, а нових
+  додається в довідник кольорів). Стаття типу за замовчуванням — з довідника типів, а для нового — за назвою групи статей
   (техніка — «Оргтехніка», меблі — «Меблі»); її можна змінити перед перенесенням.
   Амортизацію (Asset current price, end of life, depreciation) не переносимо.
 
@@ -38,6 +39,10 @@ COLUMNS = {"old_number": ("ID",), "name": ("Name",), "type": ("Type",), "locatio
 FIELDS = (("imei", "IMEI", "text", ("IMEI",)), ("size", "Розмір", "text", ("Size",)),
           ("vendor", "Виробник", "list", ("Accessory vendor",)), ("colour", "Колір", "list", ("Colour",)),
           ("payment", "Спосіб оплати", "list", ("Спосіб оплати",)))
+# Кольори файлу (англійською) -> варіанти довідника «Колір» (settings_schema.ASSET_FIELDS_DEFAULT); невідомі — як є
+COLOURS = {"black": "Чорний", "white": "Білий", "grey": "Сірий", "gray": "Сірий", "brown": "Коричневий",
+           "beige": "Бежевий", "blue": "Синій", "green": "Зелений", "red": "Червоний", "yellow": "Жовтий",
+           "silver": "Сріблястий", "pink": "Рожевий", "orange": "Помаранчевий", "purple": "Фіолетовий"}
 # Назви типів у PayDesk за замовчуванням (можна змінити перед перенесенням і пізніше в довіднику)
 TYPE_NAMES = {"laptop": "Ноутбук", "phone": "Телефон", "monitor": "Монітор", "accessory": "Аксесуар",
               "printer": "Принтер", "lamp": "Лампа", "chair": "Крісла й стільці", "table": "Стіл",
@@ -206,14 +211,17 @@ def parse(data):
             "department": get(row, COLUMNS["department"], 100), "price": _money(get(row, COLUMNS["price"])),
             "purchased": xlsx_read.excel_date(get(row, COLUMNS["purchased"])),
             "serial": "" if serial in ("0", "-") else serial,
-            "attrs": {key: v for key, _, _, cols in FIELDS if (v := get(row, cols))}})
+            "attrs": {key: COLOURS.get(v.lower(), v) if key == "colour" else v
+                      for key, _, _, cols in FIELDS if (v := get(row, cols))}})
     if not out:
         raise ImportError_("У файлі немає жодного рядка з назвою й типом активу")
     return {"sheet": sheet, "rows": out, "skipped": skipped}
 
 
 def is_reserve(rec):
-    return rec["loanee"].strip().lower() == RESERVE
+    """У резерв: «Reserve» або взагалі без відповідального (ні імені, ні пошти) — за ким закріпити, невідомо."""
+    loanee = rec["loanee"].strip().lower()
+    return loanee == RESERVE or (not loanee and not rec["email"])
 
 
 def default_type_name(file_type):
@@ -266,6 +274,8 @@ def analyze(parsed):
             continue
         have = asset_dicts.find(asset_dicts.fields(), label)
         known = {o.lower() for o in (have or {}).get("options", [])}
+        if (have or {}).get("id") == asset_dicts.COLOUR_FIELD:  # і архівні кольори вже є в довіднику
+            known |= {c["name"].lower() for c in asset_dicts.colours()}
         new = sorted({r["attrs"][key] for r in rows if r["attrs"].get(key)}, key=str.lower)
         new = [o for o in new if o.lower() not in known]
         if new:
@@ -300,7 +310,13 @@ def _ensure_fields(rows, who):
         if not rec:
             rec = {"id": asset_dicts.new_id(), "name": label, "kind": kind, "options": [], "archived": False}
             items.append(rec)
-        if rec["kind"] == "list":
+        if rec["id"] == asset_dicts.COLOUR_FIELD:  # кольори — у довідник кольорів
+            colours = asset_dicts.colours()
+            for v in values:
+                if not asset_dicts.find(colours, v):
+                    colours.append({"id": asset_dicts.new_id(), "name": v, "archived": False})
+            asset_dicts.save("colours", colours, who)
+        elif rec["kind"] == "list":
             known = {o.lower() for o in rec["options"]}
             rec["options"] = rec["options"] + [v for v in values if v.lower() not in known]
         out[key] = rec["id"]
